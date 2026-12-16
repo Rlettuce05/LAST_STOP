@@ -4,7 +4,7 @@ const { resolve } = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { chromium } = require('playwright');
 
-const url = pathToFileURL(resolve(__dirname, '../last_stop_city_v9.html')).href;
+const url = pathToFileURL(resolve(__dirname, '../last_stop_city.html')).href;
 let browser;
 before(async () => {
   browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL });

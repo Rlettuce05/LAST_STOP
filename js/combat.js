@@ -1,0 +1,104 @@
+'use strict';
+
+function spark(x, y, c, n = 8) {
+  for (let i = 0; i < n; i++) {
+    let a = rand(0, TAU),
+      v = rand(30, 140);
+    fx.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: rand(0.15, 0.45), max: 0.45, c });
+  }
+}
+
+function applyActorDamage(a, n, byPlayer = false) {
+  if (a.dead) return;
+  if (a === p) {
+    if (p.car && p.car.hp > 0) n *= 0.35;
+    p.hp = Math.max(0, p.hp - n);
+    p.hurt = 0.2;
+    shake = 4;
+    if (p.hp <= 0) death();
+    return;
+  }
+  if (byPlayer) cityPlayerHit(a, n);
+  a.hp -= n;
+  a.panic = 9;
+  a.state = 'flee';
+  spark(a.x, a.y, '#c3b5a1', 4);
+  if (a.hp <= 0) {
+    a.dead = true;
+    a.state = 'dead';
+    if (byPlayer) {
+      stats.kills++;
+      crime(a.role === 'cop' ? 3 : 2, a.role === 'cop' ? '警察官を殺害' : 'NPCを殺害');
+    }
+    if (a.role !== 'cop' && Math.random() < 0.7)
+      worldDrops().push({ x: a.x, y: a.y, n: Math.floor(rand(12, 80)), kind: 'money', illicit: byPlayer });
+  } else if (byPlayer) crime(a.role === 'cop' ? 3 : 1);
+}
+
+function fire(a, dir, owner, damage = 28, spread = 0) {
+  let a2 = dir + rand(-spread, spread),
+    x = a.x + Math.cos(a2) * 17,
+    y = a.y + Math.sin(a2) * 17;
+  bullets.push({
+    x,
+    y,
+    px: x,
+    py: y,
+    vx: Math.cos(a2) * 870,
+    vy: Math.sin(a2) * 870,
+    life: 0.65,
+    owner,
+    damage
+  });
+  spark(x, y, '#f5d28a', 4);
+}
+
+function attack() {
+  if (mode !== 'play' || p.car || p.cool > 0 || p.reload > 0) return;
+  if (p.weapon === 1) {
+    p.cool = 0.37;
+    let a = nearest(
+      worldPeople().filter(a => !a.dead && Math.abs(wrap(ang(p, a) - p.dir)) < 1.15 && los(p, a)),
+      45
+    );
+    if (a) {
+      hurt(a, 24, true);
+      tone('hit');
+    }
+    return;
+  }
+  let shotgun = p.weapon === 3,
+    k = shotgun ? 'shotAmmo' : 'ammo';
+  if (!p[k]) {
+    reload();
+    return;
+  }
+  p[k]--;
+  p.cool = shotgun ? 0.7 : 0.23;
+  for (let i = 0; i < (shotgun ? 6 : 1); i++) fire(p, p.dir, 'p', shotgun ? 15 : 34, shotgun ? 0.22 : 0.022);
+  crime(1, wanted ? '' : '銃声が響いた');
+  tone('shot');
+  shake = shotgun ? 6 : 2;
+}
+
+function reload() {
+  if (p.weapon === 1 || p.reload > 0 || p.car) return;
+  let shot = p.weapon === 3;
+  if (p[shot ? 'shotAmmo' : 'ammo'] < (shot ? 6 : 12) && p[shot ? 'shotReserve' : 'reserve'] > 0)
+    p.reload = shot ? 1.5 : 1;
+}
+
+function equip(n) {
+  if (n === 3 && !p.hasShot) {
+    feed('散弾銃は武器店で購入できます。');
+    return;
+  }
+  p.weapon = n;
+  p.reload = 0;
+}
+
+let impactFlash = 0;
+
+function tickImpact(dt) {
+  impactFlash = Math.max(0, impactFlash - dt);
+}
