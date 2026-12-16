@@ -349,7 +349,10 @@ function renderWorld() {
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
   rect(0, 0, Vw, Vh, '#182427');
   g.save();
-  g.translate(Vw / 2 + (shake ? rand(-shake, shake) : 0), Vh / 2 + (shake ? rand(-shake, shake) : 0));
+  g.translate(
+    Vw / 2 + (shake ? (Math.random() * 2 - 1) * shake : 0),
+    Vh / 2 + (shake ? (Math.random() * 2 - 1) * shake : 0)
+  );
   g.scale(zoom, zoom);
   g.translate(-cam.x, -cam.y);
   if (scene) drawInterior();

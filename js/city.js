@@ -12,6 +12,8 @@ const onUpdate = [
   gangTick,
   cityUpdate,
   tickEventQueue,
+  trafficTick,
+  pedestrianTick,
   updateWorld
 ];
 
@@ -31,7 +33,8 @@ const onCareerMenu = [addSupervisorAction, showCareerProgress];
 
 const onCityEventEnd = [applyDistrictEffects, applyEnterpriseEffects];
 
-function init() {
+function init(initialSeed = Date.now()) {
+  rngState = initialSeed >>> 0;
   for (const hook of onInit) hook();
 }
 
@@ -42,13 +45,34 @@ function update(dt) {
   }
 }
 
-function render() {
+function render(dt = 0) {
+  uiTimer -= dt;
+  if (uiTimer <= 0) {
+    uiTimer = 0.15;
+    updateUI();
+  }
   for (const hook of onRender) hook();
 }
 
 function keyAction(key) {
   for (const handle of onKey) {
     if (handle(key)) return;
+  }
+}
+
+// Rest, task time and detention advance the same clocks, traffic, residents and incident queue.
+function advancePassive(seconds) {
+  while (seconds > 1e-8) {
+    const dt = Math.min(0.1, seconds);
+    seconds -= dt;
+    advanceClock(dt);
+    careerTick(dt);
+    gangTick(dt);
+    cityUpdate(dt);
+    tickEventQueue();
+    trafficTick(dt);
+    pedestrianTick(dt);
+    if (mode === 'dead') break;
   }
 }
 
@@ -80,7 +104,7 @@ init();
 
 if (loadGame()) {
   $('start').textContent = 'セーブから再開';
-  $('otext').textContent = 'セーブデータを読み込みました。セーフハウスから再開します。';
+  $('otext').textContent = '街の時間と進行状況を復元しました。';
 }
 
 updateUI();
@@ -90,7 +114,7 @@ function frame(t) {
   last = t;
   if (mode === 'play') update(dt);
   else if (mode === 'jail') jailTick(dt);
-  render();
+  render(dt);
   requestAnimationFrame(frame);
 }
 

@@ -2,6 +2,10 @@
 
 function vehicle(x, y, dir, color, traffic = false) {
   return {
+    id: ++entitySerial,
+    owner: traffic ? 'commuter' : 'private',
+    permit: null,
+    fuel: 100,
     x,
     y,
     dir,
@@ -20,21 +24,241 @@ function vehicle(x, y, dir, color, traffic = false) {
   };
 }
 
-function trafficRoute() {
-  let y = choose([600, 1200, 1800]),
-    x = choose([600, 1200, 1800, 2400]),
-    y2 = y === 1800 ? 600 : y + 600,
-    x2 = x === 2400 ? 600 : x + 600;
-  let left = Math.min(x, x2),
-    right = Math.max(x, x2),
-    top = Math.min(y, y2),
-    bottom = Math.max(y, y2);
-  return [
-    { x: left + 25, y: top + 25 },
-    { x: right - 25, y: top + 25 },
-    { x: right - 25, y: bottom - 25 },
-    { x: left + 25, y: bottom - 25 }
-  ];
+// Each directed edge starts and ends at a stop line. Opposite lanes are 48px apart.
+const junctions = Array.from({ length: 12 }, (_, id) => ({
+  x: ((id % 4) + 1) * S,
+  y: (1 + Math.floor(id / 4)) * S,
+  exits: []
+}));
+const lanes = [];
+for (const [from, a] of junctions.entries())
+  for (const [to, b] of junctions.entries()) {
+    if (dist(a, b) !== S) continue;
+    const dx = (b.x - a.x) / S,
+      dy = (b.y - a.y) / S;
+    a.exits.push(lanes.length);
+    lanes.push({ from, to, dx, dy, x: a.x + dx * 80 - dy * 24, y: a.y + dy * 80 + dx * 24, length: S - 160 });
+  }
+function lanePoint(lane, s) {
+  return { x: lane.x + lane.dx * s, y: lane.y + lane.dy * s };
+}
+let roadClock = 0;
+function spawnTraffic(initial = false) {
+  const offset = Math.floor(rand(0, lanes.length));
+  for (let i = 0; i < lanes.length; i++) {
+    const edge = (offset + i) % lanes.length,
+      l = lanes[edge],
+      s = initial ? rand(50, l.length - 70) : 0;
+    const q = lanePoint(l, s);
+    if ((!initial && !scene && dist(p, q) < 700) || cars.some(v => dist(v, q) < 100)) continue;
+    const v = vehicle(q.x, q.y, Math.atan2(l.dy, l.dx), choose(carColors), true);
+    Object.assign(v, { edge, along: s, destination: null, stopped: 0, cruise: rand(88, 117) });
+    cars.push(v);
+    return;
+  }
+}
+function roadCosts() {
+  const cost = lanes.map(() => 1);
+  for (const v of cars) {
+    if (v.traffic && !v.dead) {
+      cost[v.edge] += 0.12 + Math.min(4, v.stopped * 0.7);
+      continue;
+    }
+    if (Math.abs(v.speed) > 4) continue;
+    lanes.forEach((l, i) => {
+      const x = v.x - l.x,
+        y = v.y - l.y,
+        s = x * l.dx + y * l.dy;
+      if (s >= -40 && s <= l.length + 40 && Math.abs(x * l.dy - y * l.dx) < 39) cost[i] += 25;
+    });
+  }
+  return cost;
+}
+// Dijkstra stores the first edge of each least-cost route. Replan at every junction.
+function chooseExit(v) {
+  const current = lanes[v.edge],
+    start = current.to;
+  if (v.destination == null || v.destination === start) {
+    const options = junctions.map((_, i) => i).filter(i => i !== start && i !== current.from);
+    v.destination = choose(options);
+  }
+  const costs = roadCosts(),
+    best = junctions.map(() => Infinity),
+    first = [],
+    seen = new Set();
+  best[start] = 0;
+  while (seen.size < junctions.length) {
+    let u = -1;
+    for (let i = 0; i < best.length; i++) if (!seen.has(i) && (u < 0 || best[i] < best[u])) u = i;
+    if (u === v.destination) return first[u];
+    seen.add(u);
+    for (const e of junctions[u].exits) {
+      const l = lanes[e],
+        price = best[u] + costs[e] + (u === start && l.to === current.from ? 3 : 0);
+      if (price < best[l.to]) {
+        best[l.to] = price;
+        first[l.to] = u === start ? e : first[u];
+      }
+    }
+  }
+}
+function turnPoint(t, u) {
+  const inv = 1 - u;
+  const pos = k =>
+    inv ** 3 * t.start[k] + 3 * inv ** 2 * u * t.a[k] + 3 * inv * u ** 2 * t.b[k] + u ** 3 * t.end[k];
+  return { x: pos('x'), y: pos('y') };
+}
+function beginTurn(v, next, along = 0) {
+  const l = lanes[v.edge],
+    out = lanes[next],
+    end = lanePoint(out, along),
+    bend = l.from === out.to ? 33 : 54;
+  v.turn = {
+    next,
+    along,
+    start: { x: v.x, y: v.y },
+    a: { x: v.x + bend * l.dx, y: v.y + bend * l.dy },
+    b: { x: end.x - bend * out.dx, y: end.y - bend * out.dy },
+    end,
+    u: 0,
+    length: Math.max(78, dist(v, end) + 18)
+  };
+  v.waitSince = null;
+  v.next = null;
+}
+function yieldJunction(v, l) {
+  const ahead = lanes[v.next];
+  for (const o of cars) {
+    if (o === v) continue;
+    if (o.traffic && !o.dead) {
+      if (o.turn && lanes[o.edge].to === l.to) return true;
+      if (
+        !o.turn &&
+        lanes[o.edge].to === l.to &&
+        o.waitSince != null &&
+        o.along >= lanes[o.edge].length - 8 &&
+        (o.waitSince < v.waitSince || (o.waitSince === v.waitSince && o.id < v.id))
+      )
+        return true;
+    }
+    if (dist(o, ahead) < 44 || (ahead.to !== l.from && !o.traffic && dist(o, junctions[l.to]) < 70))
+      return true;
+  }
+  return false;
+}
+function advanceTraffic(v, dt) {
+  const l = lanes[v.edge];
+  let travel = Infinity,
+    target = v.cruise;
+  if (!v.turn) {
+    const left = l.length - v.along;
+    let obstacle = null;
+    for (const other of cars) {
+      if (other === v || Math.abs(other.x - v.x) > 165 || Math.abs(other.y - v.y) > 165) continue;
+      const x = other.x - v.x,
+        y = other.y - v.y,
+        forward = x * l.dx + y * l.dy;
+      if (forward > 0 && forward < Math.min(left + 18, travel + 46) && Math.abs(x * l.dy - y * l.dx) < 39) {
+        travel = forward - 46;
+        obstacle = other;
+      }
+    }
+    if (left < 120) {
+      v.waitSince ??= time;
+      v.next ??= chooseExit(v);
+      if (left < 1 && !yieldJunction(v, l)) beginTurn(v, v.next);
+      else {
+        travel = Math.min(travel, left);
+        target = Math.min(target, 64);
+      }
+    }
+    if (v.stopped >= 4 && !v.turn && time - (v.replanAt ?? -10) > 2) {
+      // A blocked lane may be left by a physical U-turn only if the opposite lane is clear.
+      const reverse = junctions[l.to].exits.find(i => lanes[i].to === l.from);
+      const point = lanePoint(lanes[reverse], left);
+      if (obstacle && !obstacle.traffic && left > 65 && !cars.some(o => o !== v && dist(o, point) < 100)) {
+        beginTurn(v, reverse, left);
+        v.destination = null;
+      } else {
+        v.next =
+          left < 1 && cars.some(o => !o.traffic && dist(o, junctions[l.to]) < 70) ? reverse : chooseExit(v);
+        v.waitSince = left < 1 ? time : null;
+        v.replanAt = time;
+      }
+      v.replans = (v.replans || 0) + 1;
+    }
+  }
+  if (v.turn) {
+    target = 64;
+    travel = Infinity;
+  }
+  const desired = Math.min(target, Math.sqrt(2 * 135 * Math.max(0, travel)));
+  v.speed += clamp(desired - v.speed, -210 * dt, 105 * dt);
+  let step = Math.max(0, Math.min(travel, v.speed * dt)),
+    q;
+  if (v.turn) {
+    const t = v.turn,
+      u = Math.min(1, t.u + step / t.length);
+    q = turnPoint(t, u);
+    if (cars.some(o => o !== v && dist(o, q) < 38 && dist(o, q) < dist(o, v))) step = 0;
+    else {
+      t.u = u;
+      if (u === 1) {
+        v.edge = t.next;
+        v.along = t.along;
+        v.turn = null;
+      }
+    }
+  } else {
+    v.along += step;
+    q = lanePoint(l, v.along);
+  }
+  if (step > 0) {
+    v.dir = ang(v, q);
+    v.x = q.x;
+    v.y = q.y;
+  } else v.speed = 0;
+  v.stopped = v.speed < 2 ? v.stopped + dt : 0;
+}
+function trafficTick(dt) {
+  let active = 0;
+  roadClock += dt;
+  for (const v of cars) {
+    if (v.traffic) active++;
+    if (v.dead) {
+      // Public roadside repairs take time. Private, mission and work vehicles have their own recovery.
+      if (v.traffic) {
+        v.repairAt ??= time + 18;
+        if (time >= v.repairAt) {
+          v.dead = false;
+          v.hp = 65;
+          v.driver = 'npc';
+          v.repairAt = null;
+        }
+      }
+      continue;
+    }
+    if (v.traffic) {
+      v.pending = (v.pending || 0) + dt;
+      if (v.pending >= 0.16 || (!scene && dist(p, v) < 610)) {
+        advanceTraffic(v, v.pending);
+        v.pending = 0;
+      }
+    } else if (!scene || !v.police) carUpdate(v, dt);
+  }
+  if (roadClock >= 5) {
+    roadClock %= 5;
+    if (active < 21) spawnTraffic();
+  }
+}
+
+function canDrive(v) {
+  return (
+    v.owned ||
+    v.owner === 'player' ||
+    (v.permit === 'shift' && v === shift?.vehicle) ||
+    (v.permit === 'dispatch' && v === mission?.vehicle)
+  );
 }
 
 function nearCar() {
@@ -68,20 +292,23 @@ function enterExit() {
   }
   let v = nearCar();
   if (!v) return;
-  if (v.driver === 'npc') {
+  const theft = !canDrive(v) && !v.stolen;
+  if (v.driver === 'npc' && theft) {
     let a = actor(v.x + Math.cos(v.dir + Math.PI / 2) * 30, v.y + Math.sin(v.dir + Math.PI / 2) * 30);
     if (!blocked(a.x, a.y, a.r)) {
       a.panic = 10;
       people.push(a);
     }
     crime(2, '車両強奪');
-  } else if (!v.stolen && !v.owned) crime(1, '車両窃盗');
-  if (!v.stolen && !v.owned) stats.stolen++;
-  if (!v.owned) v.stolen = true;
+  } else if (theft) crime(1, '車両窃盗');
+  if (theft) stats.stolen++;
+  if (theft) v.stolen = true;
   v.driver = 'player';
   v.traffic = false;
   v.police = false;
   p.car = v;
+  p.x = v.x;
+  p.y = v.y;
   p.reload = 0;
 }
 
@@ -166,20 +393,8 @@ function carUpdate(v, dt) {
     let target = Math.abs(d) > 0.7 ? 55 : Math.min(280, 145 + 25 * wanted);
     if (dist(v, p) < 65) target = 45;
     v.speed += (target - v.speed) * Math.min(1, dt * 3.5);
-  } else if (v.traffic) {
-    let q = v.route[v.idx];
-    if (dist(v, q) < 20) {
-      v.idx = (v.idx + 1) % v.route.length;
-      q = v.route[v.idx];
-    }
-    let d = wrap(ang(v, q) - v.dir);
-    v.dir += clamp(d, -3 * dt, 3 * dt);
-    let ahead = cars.some(
-      o => o !== v && !o.dead && dist(o, v) < 72 && Math.abs(wrap(ang(v, o) - v.dir)) < 0.6
-    );
-    let target = ahead ? 0 : Math.abs(d) > 0.6 ? 55 : 105;
-    v.speed += (target - v.speed) * Math.min(1, dt * 3);
   } else {
+    if (!v.speed) return;
     v.speed *= Math.pow(0.06, dt);
     if (Math.abs(v.speed) < 1) v.speed = 0;
   }

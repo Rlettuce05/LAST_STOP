@@ -194,8 +194,7 @@ function beginDetention() {
 function jailTick(dt) {
   let q = progress();
   q.detention = Math.max(0, q.detention - dt);
-  time += dt;
-  careerTick(dt);
+  advancePassive(dt);
   $('otext').textContent = '残り ' + Math.ceil(q.detention) + ' 秒。街の経済時間が進行しています。';
   if (q.detention <= 0) {
     $('start').disabled = false;

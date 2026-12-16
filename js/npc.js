@@ -2,6 +2,7 @@
 
 function actor(x, y, role = 'civil') {
   return {
+    id: ++entitySerial,
     x,
     y,
     r: 11,
@@ -75,6 +76,7 @@ function bindResident(a, id, block, job) {
     };
   }
   a.residentId = id;
+  life.residents[id].actorId = a.id;
   if (life.residents[id].dead) {
     a.dead = true;
     a.hp = 0;
@@ -101,7 +103,8 @@ function nearResident() {
 }
 
 function placeStaff(b) {
-  scene.people = scene.people.filter(a => !a.enterpriseStaff);
+  const previous = scene.people.filter(n => n.enterpriseStaff && !n.dead);
+  scene.people = scene.people.filter(n => !n.enterpriseStaff);
   let a = empAt(facilities.indexOf(b));
   if (!a) return;
   let candidates = [
@@ -115,7 +118,9 @@ function placeStaff(b) {
   for (let j = 0; j < a.staff; j++) {
     let q = candidates.find(q => !blocked(q.x, q.y, 14) && !scene.people.some(n => dist(n, q) < 45));
     if (!q) break;
-    let n = actor(q.x, q.y, 'clerk');
+    let n = previous[j] || actor(q.x, q.y, 'clerk');
+    n.employer = a.i;
+    bindResident(n, 'staff-' + n.id, blockId(b.door), '従業員');
     n.enterpriseStaff = true;
     n.state = 'work';
     n.color = '#77b6a0';
@@ -124,6 +129,7 @@ function placeStaff(b) {
 }
 
 function hurt(a, n, byPlayer = false) {
+  if (a === p && mode === 'jail') return;
   let alive = !a.dead,
     record = a.residentId,
     staffScene = alive && a.enterpriseStaff ? scene : null;
@@ -146,5 +152,93 @@ function hurt(a, n, byPlayer = false) {
   if (byPlayer && alive && a !== p) {
     impactFlash = 0.13;
     shake = Math.max(shake, a.dead ? 5 : 2);
+  }
+}
+
+function pedestrianTick(elapsed) {
+  const inside = scene;
+  try {
+    scene = null;
+    walkPeople(people, elapsed, !!inside);
+    if (inside) {
+      scene = inside;
+      walkPeople(inside.people, elapsed, false);
+    }
+  } finally {
+    scene = inside;
+  }
+}
+function walkPeople(list, elapsed, outside) {
+  for (let a of list) {
+    if (a.dead || a.cityKind) continue;
+    a.pending = (a.pending || 0) + elapsed;
+    if (a.pending < 0.22 && (outside || dist(a, p) > 680)) continue;
+    const dt = a.pending;
+    a.pending = 0;
+    a.cool -= dt;
+    a.panic = Math.max(0, a.panic - dt);
+    if (a.role === 'cop') {
+      if (outside) continue;
+      if (!wanted) {
+        a.state = 'leave';
+        continue;
+      }
+      let d = dist(a, p);
+      if (d > 165 || !los(a, p)) steer(a, p, 140 + 10 * wanted, dt, true);
+      else {
+        a.dir = ang(a, p);
+        if (a.cool < 0) {
+          a.cool = rand(0.8, 1.4);
+          fire(a, a.dir, 'cop', 12 + wanted, 0.12);
+          tone('shot');
+        }
+      }
+      continue;
+    }
+    if (a.panic > 0) {
+      if (!a.target || dist(a, a.target) < 20 || a.pathT < -0.8) {
+        let dir = ang(a.fearPoint || (outside ? a : p), a) + rand(-0.7, 0.7),
+          q = {
+            x: clamp(a.x + Math.cos(dir) * 190, 20, bounds().w - 20),
+            y: clamp(a.y + Math.sin(dir) * 190, 20, bounds().h - 20)
+          };
+        a.target = blocked(q.x, q.y, 15) ? freePoint() : q;
+      }
+      steer(a, a.target, 175, dt, true);
+      continue;
+    }
+    if (a.state === 'flee') {
+      a.state = 'walk';
+      a.target = null;
+      a.fearPoint = null;
+    }
+    if (a.role === 'clerk') continue;
+    if (
+      !scene &&
+      p.car &&
+      Math.abs(p.car.speed) > 40 &&
+      dist(a, p.car) < 115 &&
+      Math.abs(wrap(ang(p.car, a) - p.car.dir)) < 0.65
+    ) {
+      let dir = ang(p.car, a),
+        q = { x: a.x + Math.cos(dir + Math.PI / 2) * 55, y: a.y + Math.sin(dir + Math.PI / 2) * 55 };
+      if (!blocked(q.x, q.y, a.r)) steer(a, q, 105, dt);
+      continue;
+    }
+    if (a.route) {
+      let q = a.route[a.idx];
+      if (dist(a, q) < 12) {
+        a.idx = (a.idx + 1) % a.route.length;
+        q = a.route[a.idx];
+      }
+      steer(a, q, 54, dt);
+    } else {
+      a.wait -= dt;
+      if (!a.target || dist(a, a.target) < 15 || a.wait < 0) {
+        a.target = freePoint();
+        a.wait = rand(3, 8);
+      }
+      steer(a, a.target, 42, dt, true);
+    }
   }
 }

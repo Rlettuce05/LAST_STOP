@@ -1,61 +1,180 @@
 'use strict';
 
+const SAVE_KEY = 'laststop-city-v2';
+const SAVE_SCHEMA = 11;
+
+// Entity IDs are shared by jobs, cars, actors, events and the player. Emit each object
+// once, preserving aliases without relying on the order of arrays across versions.
+function snapshotWorld() {
+  const snapshot = {
+    schema: SAVE_SCHEMA,
+    time,
+    rngState,
+    entitySerial,
+    roadClock,
+    cash,
+    stats,
+    p,
+    people,
+    cars,
+    bullets,
+    drops,
+    fx,
+    rooms: [...interiors].map(([b, s]) => [facilities.indexOf(b), s]),
+    room: scene ? facilities.indexOf(scene.b) : -1,
+    wanted,
+    heat,
+    lastCrime,
+    spawnTimer,
+    missionIndex,
+    mission,
+    waypoint,
+    career,
+    shift,
+    life,
+    territory,
+    reputation,
+    member,
+    gangXP,
+    gangJobs,
+    gangTask,
+    gangCompleted,
+    cityEvents,
+    eventShots,
+    eventLog,
+    eventNext,
+    eventSerial,
+    eventDeck,
+    eventStats,
+    eventClock,
+    cam,
+    shake,
+    impactFlash
+  };
+  const seen = new Set();
+  return JSON.stringify(snapshot, (k, v) => {
+    if (v && typeof v === 'object' && Number.isInteger(v.id) && (v.role || (v.kind && 'driver' in v))) {
+      if (seen.has(v.id)) return { entityRef: v.id };
+      seen.add(v.id);
+    }
+    return v;
+  });
+}
+
+function parseSnapshot(raw) {
+  const entities = new Map();
+  return JSON.parse(raw, (key, v) => {
+    if (!v || typeof v !== 'object') return v;
+    if (v.entityRef != null) {
+      const entity = entities.get(v.entityRef);
+      if (!entity) throw Error('Missing entity');
+      return entity;
+    }
+    if (Number.isInteger(v.id) && (v.role || (v.kind && 'driver' in v))) entities.set(v.id, v);
+    return v;
+  });
+}
+
 function saveGame() {
-  if (shift || mission || gangTask) {
-    feed('勤務・依頼を完了または中止してから保存してください', true);
+  if (mode === 'work' || mode === 'dead') {
+    feed('作業または入院の処理後に保存してください', true);
     return false;
   }
   try {
-    localStorage.setItem(
-      'laststop-city-v2',
-      JSON.stringify({
-        cash,
-        hp: p.hp,
-        reserve: p.reserve,
-        ammo: p.ammo,
-        shotReserve: p.shotReserve,
-        shotAmmo: p.shotAmmo,
-        hasShot: p.hasShot,
-        stats,
-        missionIndex,
-        territory,
-        reputation,
-        eventStats,
-        member,
-        gangXP,
-        gangJobs,
-        gangCompleted,
-        career,
-        time,
-        life,
-        wanted,
-        heat,
-        lastCrime,
-        ownedCars: cars
-          .filter(v => v.owned && !v.workVehicle && !v.dead)
-          .map(v => ({ x: v.x, y: v.y, dir: v.dir, color: v.color, hp: v.hp, fuel: v.fuel ?? 100 }))
-      })
-    );
+    localStorage.setItem(SAVE_KEY, snapshotWorld());
     feed('セーブしました');
     return true;
   } catch {
-    feed('保存できませんでした');
+    feed('保存できませんでした', true);
     return false;
   }
 }
-
 function loadGame() {
   try {
-    const raw = localStorage.getItem('laststop-city-v2');
+    const raw = localStorage.getItem(SAVE_KEY);
     if (!raw) return false;
-    const data = JSON.parse(raw);
-    for (const hook of onLoad) hook(data);
+    const data = parseSnapshot(raw);
+    if (!Number.isFinite(data?.cash)) return false;
+    if (data.schema === SAVE_SCHEMA) restoreSnapshot(data);
+    else if (!data.schema) for (const hook of onLoad) hook(data);
+    else return false;
+    keys.clear();
+    mouse.down = false;
+    mouse.active = false;
+    notice = [];
+    resize();
+    uiTimer = 0;
     return true;
-  } catch {
+  } catch (error) {
+    console.warn('セーブデータを復元できませんでした', error);
+    init();
     return false;
   }
 }
+function restoreSnapshot(data) {
+  if (
+    !data.life?.emp ||
+    data.life.districts?.length !== blocks.length ||
+    !Array.isArray(data.people) ||
+    !Array.isArray(data.cars) ||
+    (data.p.car && !data.cars.includes(data.p.car)) ||
+    (data.shift?.vehicle && !data.cars.includes(data.shift.vehicle)) ||
+    (data.mission?.vehicle && !data.cars.includes(data.mission.vehicle))
+  )
+    throw Error('Invalid snapshot');
+  ({
+    time,
+    rngState,
+    entitySerial,
+    roadClock,
+    cash,
+    stats,
+    p,
+    people,
+    cars,
+    bullets,
+    drops,
+    fx,
+    wanted,
+    heat,
+    lastCrime,
+    spawnTimer,
+    missionIndex,
+    mission,
+    waypoint,
+    career,
+    shift,
+    life,
+    territory,
+    reputation,
+    member,
+    gangXP,
+    gangJobs,
+    gangTask,
+    gangCompleted,
+    cityEvents,
+    eventShots,
+    eventLog,
+    eventNext,
+    eventSerial,
+    eventDeck,
+    eventStats,
+    eventClock,
+    cam,
+    shake,
+    impactFlash
+  } = data);
+  emp = life.emp;
+  interiors.clear();
+  for (const [index, room] of data.rooms) {
+    room.b = facilities[index];
+    interiors.set(room.b, room);
+  }
+  scene = interiors.get(facilities[data.room]) || null;
+  navCache = new WeakMap();
+}
 
+// v0.8–0.9 saved aggregate state only. Rebuild absent entities in the initialized world.
 function restoreWorld(a) {
   cash = a.cash;
   if (a.life?.districts?.length === blocks.length) {
@@ -71,7 +190,7 @@ function restoreWorld(a) {
     for (let c of a.ownedCars) {
       if (!Number.isFinite(c.x) || !Number.isFinite(c.y)) continue;
       let v = vehicle(c.x, c.y, c.dir, c.color);
-      Object.assign(v, { owned: true, hp: c.hp, fuel: c.fuel });
+      Object.assign(v, { owned: true, owner: 'player', hp: c.hp ?? 100, fuel: c.fuel ?? 100 });
       cars.push(v);
     }
   }

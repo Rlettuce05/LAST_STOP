@@ -1,4 +1,4 @@
-﻿'use strict';
+'use strict';
 
 function worldOptions() {
   let opts = [];
@@ -123,16 +123,11 @@ function handleWorldAction(a) {
         }
         progress().restDay = dayNow();
         p.hp = Math.min(100, p.hp + 35);
-        time += 15;
-        careerTick(15);
+        advancePassive(15);
         feed('休息した');
       }
       break;
     case 'save':
-      if (shift) {
-        feed('勤務を終えてから保存してください');
-        break;
-      }
       saveGame();
       break;
     case 'refuel':
@@ -159,6 +154,7 @@ function handleWorldAction(a) {
         let b = scene.b.door,
           v = vehicle(b.x, b.y + 65, 0, '#a2b8a9');
         v.owned = true;
+        v.owner = 'player';
         cars.push(v);
         feed('新車は店舗の外にあります');
       }
@@ -201,7 +197,8 @@ function handleGameKey(k) {
     return true;
   }
   if (mode !== 'play') return false;
-  if (k === 'e') interact();
+  if (k === 'k') saveGame();
+  else if (k === 'e') interact();
   else if (k === 'f') enterExit();
   else if (k === 'r') reload();
   else if (k === 'weapon') equip(p.weapon === 1 ? 2 : p.weapon === 2 && p.hasShot ? 3 : 1);
@@ -343,4 +340,3 @@ $('reset').onclick = () => {
   init();
   play();
 };
-

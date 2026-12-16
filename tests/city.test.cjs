@@ -225,3 +225,135 @@ test('勤務タスクの優先、退勤精算、保存と再開での勤務履�
   const actual = await page.evaluate(() => [cash, career.next, life.journal[0].text]);
   assert.deepEqual(actual, expected.slice(2));
 });
+
+test('合法の回収許可は指定車両だけに適用される', async t => {
+  const page = await openCity(t);
+  assert.deepEqual(
+    await page.evaluate(() => {
+      missionIndex = 1;
+      startMission();
+      const v = mission.vehicle;
+      p.x = v.x;
+      p.y = v.y;
+      enterExit();
+      update(0.04);
+      const accepted =
+        p.car === v && mission.stage === 'drop' && !v.stolen && !wanted && !career.record && !stats.stolen;
+      enterExit();
+      const other = cars.find(o => !o.driver && !o.owned && o !== v);
+      p.x = other.x;
+      p.y = other.y;
+      enterExit();
+      return [accepted, wanted, career.record, stats.stolen];
+    }),
+    [true, 1, 1, 1]
+  );
+});
+test('屋内で屋外が進み、事件で死亡した住民が名簿に反映される', async t => {
+  const page = await openCity(t);
+  assert.deepEqual(
+    await page.evaluate(() => {
+      enterBuilding(facilities[0]);
+      const a = people[0],
+        v = cars[0],
+        old = { ...a },
+        car = { ...v };
+      for (let j = 0; j < 50; j++) update(0.04);
+      eventShots.push({ x: a.x, y: a.y, vx: 0, vy: 0, life: 1, damage: 100, source: people[20] });
+      update(0.04);
+      return [
+        dist(a, old) > 20,
+        dist(v, car) > 20,
+        a.dead,
+        life.residents[a.residentId].dead,
+        scene.b === facilities[0]
+      ];
+    }),
+    [true, true, true, true, true]
+  );
+});
+test('セーブで勤務・車両・事件参加者の参照と乱数の続きが復元され、同じ事件は二重精算されない', async t => {
+  const page = await openCity(t);
+  const expected = await page.evaluate(() => {
+    init(42);
+    play();
+    const b = facilities.find(b => b.type === 'taxi');
+    p.x = b.door.x;
+    p.y = b.door.y;
+    careerHire(
+      careers.find(c => c.id === 'taxi'),
+      b
+    );
+    careerStart();
+    if (!shift) throw Error('taxi shift missing');
+    p.x = shift.vehicle.x;
+    p.y = shift.vehicle.y;
+    enterExit();
+    spawnCityEvent('breakdown', 5);
+    missionIndex = 1;
+    startMission();
+    for (let i = 0; i < 30; i++) update(0.04);
+    const saved = saveGame();
+    return [saved, time, cityEvents[0].remaining, randomUnit(), p.car.id];
+  });
+  await page.reload();
+  const actual = await page.evaluate(() => {
+    play();
+    const e = cityEvents[0],
+      same =
+        p.car === shift.vehicle &&
+        cars.includes(p.car) &&
+        people.includes(shift.passenger) &&
+        people.includes(e.victim) &&
+        e.actors.includes(e.victim) &&
+        cars.includes(e.vehicle) &&
+        cars.includes(mission.vehicle);
+    const before = cash;
+    const result = [same, time, e.remaining, randomUnit(), p.car.id];
+    finishCityEvent(e, true, '完了');
+    finishCityEvent(e, true, '完了');
+    return [...result, cash - before === e.reward];
+  });
+  assert.deepEqual(actual, [...expected, true]);
+});
+test('固定シード108秒の一般交通で持続的な閉塞や車両の飛びがない', async t => {
+  const page = await openCity(t);
+  const results = await page.evaluate(() =>
+    [7, 42, 173].map(seed => {
+      init(seed);
+      play();
+      let n = 0,
+        stopped = 0,
+        slow = 0,
+        peak = 0,
+        mean = 0;
+      const vehicles = cars.filter(v => v.traffic),
+        last = vehicles.map(v => ({ ...v }));
+      for (let j = 0; j < 2700; j++) {
+        update(0.04);
+        for (const [i, v] of vehicles.entries()) {
+          n++;
+          stopped += v.speed < 2;
+          slow += v.stopped > 10;
+          mean += v.speed;
+          peak = Math.max(peak, dist(last[i], v));
+          last[i].x = v.x;
+          last[i].y = v.y;
+        }
+      }
+      return {
+        seed,
+        stop: stopped / n,
+        long: slow / n,
+        avg: mean / n,
+        peak,
+        count: vehicles.filter(v => cars.includes(v)).length
+      };
+    })
+  );
+  t.diagnostic(JSON.stringify(results));
+  for (const r of results) {
+    assert.equal(r.count, 21);
+    assert.ok(r.peak < 30 && r.stop < 0.3 && r.long < 0.03);
+  }
+});

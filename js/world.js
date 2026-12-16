@@ -1,6 +1,6 @@
 'use strict';
 
-const BUILD_VERSION = '0.9.2',
+const BUILD_VERSION = '0.11',
   FUEL_DISTANCE = 520,
   SHIFT_NOTICE = 60,
   SHIFT_LATE = 90,
@@ -27,8 +27,8 @@ const WW = 3000,
   clamp = (v, a, b) => Math.max(a, Math.min(b, v)),
   dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y),
   ang = (a, b) => Math.atan2(b.y - a.y, b.x - a.x),
-  rand = (a, b) => a + Math.random() * (b - a),
-  choose = a => a[Math.floor(Math.random() * a.length)],
+  rand = (a, b) => a + randomUnit() * (b - a),
+  choose = a => a[Math.floor(randomUnit() * a.length)],
   wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 
 let Vw = innerWidth,
@@ -75,7 +75,14 @@ const palette = ['#a0a59a', '#a2a090', '#858f90', '#a38f84', '#909b91', '#aaa89a
 
 const names = ['NORTH YARDS', 'MIDTOWN', 'EAST MARKET', 'OLD HARBOR', 'SOUTH DOCKS'];
 
-let seed = 7731;
+// Map generation has its own fixed seed. Rendering never consumes simulation randomness.
+let seed = 7731,
+  rngState = 0,
+  entitySerial = 0;
+function randomUnit() {
+  rngState = (Math.imul(rngState, 1664525) + 1013904223) >>> 0;
+  return rngState / 4294967296;
+}
 
 function sr() {
   seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
@@ -174,6 +181,10 @@ function blockRoute(b) {
 }
 
 function initWorld() {
+  entitySerial = 0;
+  roadClock = 0;
+  uiTimer = 0;
+  shake = 0;
   interiors.clear();
   scene = null;
   resize();
@@ -222,17 +233,7 @@ function initWorld() {
       people.push(n);
     }
   }
-  for (let i = 0; i < 21; i++) {
-    let r = trafficRoute(),
-      j = i % 4,
-      a = r[j],
-      b = r[(j + 1) % 4],
-      f = rand(0.05, 0.9),
-      v = vehicle(a.x + (b.x - a.x) * f, a.y + (b.y - a.y) * f, ang(a, b), choose(carColors), true);
-    v.route = r;
-    v.idx = (j + 1) % 4;
-    cars.push(v);
-  }
+  for (let i = 0; i < 21; i++) spawnTraffic(true);
   for (let b of blocks) {
     let x = b.i * S,
       y = b.j * S;
@@ -248,6 +249,7 @@ function initWorld() {
       );
   let own = vehicle(520, 675, -Math.PI / 2, '#a4b6ac');
   own.owned = true;
+  own.owner = 'player';
   cars.push(own);
   cam.x = p.x;
   cam.y = p.y;
@@ -489,6 +491,8 @@ function startMission() {
   mission = { ...job, stage: 'pickup', target: job.pick, vehicle: null };
   if (job.type === 'car') {
     mission.vehicle = vehicle(job.pick.x, job.pick.y, 0, '#d0a264');
+    mission.vehicle.owner = 'dispatch';
+    mission.vehicle.permit = 'dispatch';
     cars.push(mission.vehicle);
   }
   feed('仕事開始：' + job.name);
@@ -509,7 +513,7 @@ function finishMission() {
   stats.jobs++;
   stats.earned += mission.reward;
   feed('仕事完了 +$' + mission.reward);
-  mission = null;
+  cancelMission();
   tone('pickup');
 }
 
@@ -679,75 +683,7 @@ function updateWorld(dt) {
       p.dir = Math.atan2(cam.y + (mouse.y - Vh / 2) / zoom - p.y, cam.x + (mouse.x - Vw / 2) / zoom - p.x);
     if (mouse.down || keys.has('fire')) attack();
   }
-  if (!scene) for (let v of cars) carUpdate(v, dt);
   let list = worldPeople();
-  for (let a of list) {
-    if (a.dead || a.cityKind) continue;
-    a.cool -= dt;
-    a.panic = Math.max(0, a.panic - dt);
-    if (a.role === 'cop') {
-      if (!wanted) {
-        a.state = 'leave';
-        continue;
-      }
-      let d = dist(a, p);
-      if (d > 165 || !los(a, p)) steer(a, p, 140 + 10 * wanted, dt, true);
-      else {
-        a.dir = ang(a, p);
-        if (a.cool < 0) {
-          a.cool = rand(0.8, 1.4);
-          fire(a, a.dir, 'cop', 12 + wanted, 0.12);
-          tone('shot');
-        }
-      }
-      continue;
-    }
-    if (a.panic > 0) {
-      if (!a.target || dist(a, a.target) < 20 || a.pathT < -0.8) {
-        let dir = ang(a.fearPoint || p, a) + rand(-0.7, 0.7),
-          q = {
-            x: clamp(a.x + Math.cos(dir) * 190, 20, bounds().w - 20),
-            y: clamp(a.y + Math.sin(dir) * 190, 20, bounds().h - 20)
-          };
-        a.target = blocked(q.x, q.y, 15) ? freePoint() : q;
-      }
-      steer(a, a.target, 175, dt, true);
-      continue;
-    }
-    if (a.state === 'flee') {
-      a.state = 'walk';
-      a.target = null;
-      a.fearPoint = null;
-    }
-    if (a.role === 'clerk') continue;
-    if (
-      !scene &&
-      p.car &&
-      Math.abs(p.car.speed) > 40 &&
-      dist(a, p.car) < 115 &&
-      Math.abs(wrap(ang(p.car, a) - p.car.dir)) < 0.65
-    ) {
-      let dir = ang(p.car, a),
-        q = { x: a.x + Math.cos(dir + Math.PI / 2) * 55, y: a.y + Math.sin(dir + Math.PI / 2) * 55 };
-      if (!blocked(q.x, q.y, a.r)) steer(a, q, 105, dt);
-      continue;
-    }
-    if (a.route) {
-      let q = a.route[a.idx];
-      if (dist(a, q) < 12) {
-        a.idx = (a.idx + 1) % a.route.length;
-        q = a.route[a.idx];
-      }
-      steer(a, q, 54, dt);
-    } else {
-      a.wait -= dt;
-      if (!a.target || dist(a, a.target) < 15 || a.wait < 0) {
-        a.target = freePoint();
-        a.wait = rand(3, 8);
-      }
-      steer(a, a.target, 42, dt, true);
-    }
-  }
   for (let b of bullets) {
     b.life -= dt;
     if (b.life <= 0) continue;
@@ -844,9 +780,4 @@ function updateWorld(dt) {
     cy = b.h <= ch * 2 ? b.h / 2 : clamp(p.y, ch, b.h - ch);
   cam.x += (cx - cam.x) * Math.min(1, dt * 9);
   cam.y += (cy - cam.y) * Math.min(1, dt * 9);
-  uiTimer -= dt;
-  if (uiTimer <= 0) {
-    uiTimer = 0.15;
-    updateUI();
-  }
 }

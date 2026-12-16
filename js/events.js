@@ -461,16 +461,7 @@ function cityUpdate(dt) {
             !(a.cityKind === 'officer' && b.source.cityKind === 'officer')
         );
         if (a) {
-          if (inside) {
-            a.hp -= b.damage;
-            if (a.hp <= 0) {
-              a.dead = true;
-              a.state = 'dead';
-            } else if (!a.cityKind) {
-              a.panic = 8;
-              a.state = 'flee';
-            }
-          } else hurt(a, b.damage, false);
+          hurt(a, b.damage, false);
           b.life = 0;
           break;
         }

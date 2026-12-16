@@ -30,7 +30,7 @@ function applyActorDamage(a, n, byPlayer = false) {
       stats.kills++;
       crime(a.role === 'cop' ? 3 : 2, a.role === 'cop' ? '警察官を殺害' : 'NPCを殺害');
     }
-    if (a.role !== 'cop' && Math.random() < 0.7)
+    if (a.role !== 'cop' && randomUnit() < 0.7)
       worldDrops().push({ x: a.x, y: a.y, n: Math.floor(rand(12, 80)), kind: 'money', illicit: byPlayer });
   } else if (byPlayer) crime(a.role === 'cop' ? 3 : 1);
 }

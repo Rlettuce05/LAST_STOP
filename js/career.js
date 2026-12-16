@@ -396,7 +396,8 @@ function careerStart() {
       return false;
     }
     let v = vehicle(q.x, q.y, 0, c.color);
-    v.owned = true;
+    v.owner = 'employer';
+    v.permit = 'shift';
     v.workVehicle = true;
     v.fuel = 100;
     v.kind = c.vehicle;
@@ -824,7 +825,7 @@ function startWorkChallenge(c, s) {
         a = choose(prices),
         b = choose(prices),
         sum = a + b;
-      let options = [sum - 2, sum, sum + 3].sort(() => Math.random() - 0.5);
+      let options = [sum - 2, sum, sum + 3].sort(() => randomUnit() - 0.5);
       select(
         '会計：商品 $' + a + ' と $' + b + '。正しい合計を選ぶ。',
         options.map(x => '$' + x),
@@ -835,7 +836,7 @@ function startWorkChallenge(c, s) {
         need = choose(items);
       select('棚の欠品：' + need + '。補充する商品を選ぶ。', items, items.indexOf(need));
     } else {
-      let dirty = [1, 4, 7].sort(() => Math.random() - 0.5);
+      let dirty = [1, 4, 7].sort(() => randomUnit() - 0.5);
       task.detail = '汚れのあるマスをすべて清掃する。';
       task.choices = Array.from({ length: 9 }, (_, i) => ({
         label: dirty.includes(i) ? '■ 汚れ' : '□ 清潔',
@@ -957,8 +958,7 @@ function endWork(ok) {
   keys.clear();
   $('workOverlay').classList.add('hidden');
   let elapsed = clamp((performance.now() - t.start) / 1000, 2, 20);
-  time += elapsed;
-  career.hunger = Math.max(0, career.hunger - elapsed * 0.095);
+  advancePassive(elapsed);
   if (shift !== t.shift) return;
   if (ok) {
     careerTaskDone();
