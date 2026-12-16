@@ -1,8 +1,8 @@
 'use strict';
 
-const onInit = [initWorld, cityInit, careerInit, lifeInit, empInit, progress];
+const onInit = [initWorld, cityInit, careerInit, lifeInit, empInit, progress, districtInit];
 
-const onLoad = [restoreWorld, empLoad, restoreProgress];
+const onLoad = [restoreWorld, empLoad, restoreProgress, districtInit];
 
 const onUpdate = [
   tickImpact,
@@ -14,7 +14,8 @@ const onUpdate = [
   tickEventQueue,
   trafficTick,
   pedestrianTick,
-  updateWorld
+  updateWorld,
+  visitDistrict
 ];
 
 const onRender = [renderWorld, renderImpact];

@@ -102,6 +102,26 @@ function nearResident() {
   );
 }
 
+// Keep the shop roster in sync even when an offer expires while the player is away.
+function syncStaff(i) {
+  const b = facilities[i],
+    room = interiors.get(b),
+    count = empAt(i)?.staff || 0;
+  if (career.id === 'owner' && career.site === i) career.employees = count;
+  if (!room) return;
+  let employed = 0;
+  room.people = room.people.filter(n => {
+    if (!n.enterpriseStaff || n.dead || ++employed <= count) return true;
+    const r = life.residents[n.residentId];
+    if (r) {
+      r.job = '元従業員';
+      r.employer = null;
+      remember(n.residentId, '店を離れた', -4);
+    }
+    return false;
+  });
+  if (room === scene && employed < count) placeStaff(b);
+}
 function placeStaff(b) {
   const previous = scene.people.filter(n => n.enterpriseStaff && !n.dead);
   scene.people = scene.people.filter(n => !n.enterpriseStaff);
@@ -120,7 +140,7 @@ function placeStaff(b) {
     if (!q) break;
     let n = previous[j] || actor(q.x, q.y, 'clerk');
     n.employer = a.i;
-    bindResident(n, 'staff-' + n.id, blockId(b.door), '従業員');
+    bindResident(n, 'staff-' + n.id, blockId(b.door), '従業員').employer = a.i;
     n.enterpriseStaff = true;
     n.state = 'work';
     n.color = '#77b6a0';
@@ -138,6 +158,7 @@ function hurt(a, n, byPlayer = false) {
   applyActorDamage(a, n, byPlayer);
   if (alive && a.dead && record && life.residents[record]) {
     life.residents[record].dead = true;
+    life.residents[record].employer = null;
     journal(life.residents[record].name + ' が死亡');
     districtImpact(life.residents[record].block, -4, -2);
   }

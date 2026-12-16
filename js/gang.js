@@ -62,6 +62,20 @@ function gangLeave(expelled = false) {
   member = -1;
   gangTask = null;
   changeRep(f, expelled ? -25 : -15);
+  if (expelled) {
+    life.contacts[f] = 0;
+    for (const [id, r] of Object.entries(life.residents)) {
+      if (r.met && territory[r.block] === f) remember(id, '組織からの除名を知った', -15);
+    }
+    offer(
+      'training',
+      'exile',
+      '住民組合からの誘い',
+      '元の縄張りで知人の信頼を失った。職業研修で再出発できる。',
+      '研修に参加',
+      0
+    );
+  }
   cityLog(gangs[f].short + (expelled ? ' から除名された' : ' から脱退した'), true);
 }
 
@@ -166,9 +180,9 @@ function gangMenuRender() {
     let done = r.jobDay === dayNow();
     if (done) desc.textContent += ' / 本日の依頼は完了済み';
     for (let [kind, label] of [
-      [0, '連絡便を選ぶ'],
+      [0, '組織依頼 / 連絡便（違法行為の指示なし）'],
       [1, '巡回を選ぶ'],
-      [2, '抗争支援を選ぶ']
+      [2, '非合法 / 抗争支援（犯罪歴のリスク）']
     ])
       add(
         label,

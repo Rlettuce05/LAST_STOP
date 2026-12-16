@@ -325,7 +325,7 @@ function careerMenuRender() {
       '従業員を1人解雇',
       () => {
         asset.staff = Math.max(0, asset.staff - 1);
-        career.employees = asset.staff;
+        syncStaff(asset.i);
       },
       !asset?.staff
     );
@@ -468,7 +468,7 @@ function careerNextTask() {
       s.queue ??= 3;
       s.needClean ??= 0;
       const d = life.districts[blockId(b.door)];
-      s.taskIndex = d.stock < 20 ? 1 : s.needClean >= 3 ? 2 : s.queue > 0 ? 0 : 1;
+      s.taskIndex = d.stock < 20 ? 1 : s.needClean >= 3 ? 2 : s.queue <= 2 && d.stock <= 60 ? 1 : 0;
     }
     let t = c.tasks[s.taskIndex];
     s.target = { x: t[1], y: t[2], inside: true };
@@ -642,7 +642,10 @@ function careerEnd(reason, bad = false, returned = false) {
     day = dayNow(),
     cap = c.kind === 'drive' ? 4 : c.kind === 'out' ? 5 : 6,
     credited = Math.min(s.count, cap),
-    quality = Math.max(0.35, 1 - (s.delays || 0) * 0.12);
+    quality = Math.max(
+      0.35,
+      1 - Math.max(0, (s.delays || 0) - (life.trainingUntil > dayNow() ? 1 : 0)) * 0.12
+    );
   let payAmount = credited
     ? Math.round(
         (c.id === 'owner'
@@ -710,6 +713,7 @@ function careerEnd(reason, bad = false, returned = false) {
   q.discipline[c.id] = career.strikes;
   feed(reason + ' / ' + (c.id === 'owner' ? '営業利益' : '給与') + ' +$' + payAmount, bad);
   if (career.strikes >= 3) {
+    recordDismissal();
     feed('勤務評価低下により解雇', true);
     career.id = null;
     career.site = -1;
@@ -763,6 +767,7 @@ function tickCareerCore(dt) {
       if (career.strikes >= 3) {
         career.id = null;
         career.site = -1;
+        recordDismissal();
         feed('欠勤により解雇', true);
       }
     }
@@ -892,7 +897,11 @@ function recordHire(c) {
 
 function adjustDistrictPay(result) {
   const district = life.districts[blockId(facilities[result.site].door)];
-  const adjustment = Math.round((result.pay * (district.trade - WAGE_TRADE_BASE)) / 220);
+  const profile = districts[blockId(facilities[result.site].door) % 5];
+  const contract = career.contract?.site === result.site && career.contract.until > dayNow() ? 0.2 : 0;
+  const adjustment = Math.round(
+    result.pay * ((district.trade - WAGE_TRADE_BASE) / 220 + (profile.wage - 100) / 100 + contract)
+  );
   if (!adjustment) return;
   cash = Math.max(0, cash + adjustment);
   career.income += adjustment;
@@ -1183,4 +1192,16 @@ function shiftChoices(btn) {
       c.kind !== 'drive' || s.stage !== 0
     );
   }
+}
+
+function recordDismissal() {
+  stats.dismissals = (stats.dismissals || 0) + 1;
+  offer(
+    'training',
+    'job',
+    '元同僚からの再就職支援',
+    '4日間、精算時の勤務ミスを1件免除。勤務制限や解雇記録は維持。',
+    '研修に参加',
+    0
+  );
 }

@@ -13,9 +13,16 @@ function worldOptions() {
           ...a,
           label: mission
             ? '仕事を中止'
-            : (next.illegal ? '非合法' : '合法') + ' / ' + next.name + ' $' + next.reward
+            : (next.illegal ? '非合法' : '合法') +
+              ' / ' +
+              next.name +
+              ' $' +
+              dispatchReward(next) +
+              (dispatchCount() ? ' （本日' + dispatchCount() + '件完了・需要減）' : '')
         });
-      } else opts.push(a);
+      } else if (a.kind === 'food')
+        opts.push({ ...a, label: '食事 $' + localPrice(scene.type === 'cafe' ? 35 : 20) });
+      else opts.push(a);
     }
   } else {
     for (let b of facilities) opts.push({ ...b.door, kind: 'enter', ref: b, label: b.name + ' に入る' });
@@ -98,7 +105,7 @@ function handleWorldAction(a) {
       tone('pickup');
       break;
     case 'food':
-      if (pay(scene.type === 'cafe' ? 35 : 20)) {
+      if (pay(localPrice(scene.type === 'cafe' ? 35 : 20))) {
         p.hp = Math.min(100, p.hp + 25);
         career.hunger = Math.min(100, career.hunger + 45);
         feed('食事をとり体力が回復した');

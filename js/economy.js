@@ -145,6 +145,8 @@ function empBuy(i) {
 }
 
 function empRemove(a, forced = false) {
+  if (!emp.assets.includes(a)) return;
+  life.offers = life.offers.filter(o => !(o.subject === a.i && ['staff', 'sale'].includes(o.kind)));
   let b = facilities[a.i];
   if (career.id === 'owner' && career.site === a.i) {
     if (shift) careerEnd('店舗所有権喪失', true);
@@ -154,9 +156,19 @@ function empRemove(a, forced = false) {
     career.employees = 0;
   }
   emp.assets = emp.assets.filter(x => x !== a);
+  syncStaff(a.i);
   if (life.store === a.i) life.store = emp.assets[0]?.i ?? -1;
   if (forced) {
     emp.losses++;
+    offer(
+      'training',
+      'recovery',
+      '再就職支援',
+      '競合企業が元従業員を受け入れます。研修で勤務ミスを1件免除。',
+      '研修に参加',
+      0
+    );
+    emp.rivals[0].capital += a.staff * 60;
     empLog(b.name + ' が差し押さえられた');
   } else {
     cash += Math.max(0, Math.round(enterpriseTypes[b.type].price * 0.55 - a.damage * 2)) + a.reserve;
@@ -240,7 +252,12 @@ function empDaily(day) {
     }
   }
   for (let a of [...emp.assets]) {
+    if (a.delegatedUntil >= day && a.staff) {
+      a.plan = businessDemand(a, day) >= 75 ? 'expand' : 'steady';
+      a.planUntil = day;
+    }
     let f = empForecast(a);
+    a.ledger = [...(a.ledger || []), { day, sales: f.sales, wages: f.wages, net: f.net }].slice(-10);
     a.last = f.net;
     a.profitableDays = (a.profitableDays || 0) + (f.net > 0 ? 1 : 0);
     a.morale = clamp((a.morale ?? 80) + (f.net > 0 ? 1 : -4), 25, 100);
@@ -290,6 +307,7 @@ function empTick() {
   while (emp.lastDay < day) {
     emp.lastDay++;
     empDaily(emp.lastDay);
+    strategyDay(emp.lastDay);
   }
   for (let i = 0; i < goalDefs.length; i++)
     if (!emp.milestones.includes(i) && goalDefs[i].ok()) {
@@ -334,7 +352,7 @@ function addSupervisorAction(btn) {
 function empHire(a) {
   if (a.staff >= 3 || !pay(120)) return false;
   a.staff++;
-  if (career.site === a.i && career.id === 'owner') career.employees = a.staff;
+  syncStaff(a.i);
   empLog(facilities[a.i].name + ' にスタッフを雇用');
   return true;
 }
@@ -349,9 +367,18 @@ function applyEnterpriseEffects(e, success, reason, winner) {
   }
 }
 
+let empTab = 'business';
+for (const button of $('empTabs').querySelectorAll('button')) {
+  button.onclick = () => {
+    empTab = button.dataset.tab;
+    empRender();
+    $('empOverlay').querySelector('.modal').scrollTop = 0;
+  };
+}
 function empOpen() {
   if (mode !== 'play') return;
   mode = 'emp';
+  empTab = 'business';
   keys.clear();
   mouse.down = false;
   $('empOverlay').classList.remove('hidden');
@@ -394,6 +421,11 @@ function empRender() {
     '現金 $' + cash + ' / 純資産 $' + empNet() + ' / 融資残高 $' + emp.loan + ' / 生活費未払 $' + career.debt,
     'empLead'
   );
+  for (const b of $('empTabs').children) b.setAttribute('aria-pressed', String(b.dataset.tab === empTab));
+  $('empTabs').lastElementChild.textContent = '相談・記録 (' + life.offers.length + ')';
+  text(growthStage() + ' / 訪問 ' + life.visits.length + '地区', 'empLead');
+  if (empTab === 'district') return renderDistricts(head, text, btn);
+  if (empTab === 'strategy') return renderStrategy(head, text, btn);
   head('次の目標');
   for (let [i, d] of goalDefs.entries())
     text((emp.milestones.includes(i) ? '達成済 ✓ ' : '未達成 · ') + d.name + '：' + d.text);
@@ -425,7 +457,7 @@ function empRender() {
       '解雇 1人',
       () => {
         a.staff--;
-        if (career.id === 'owner' && career.site === a.i) career.employees = a.staff;
+        syncStaff(a.i);
       },
       !a.staff
     );
@@ -549,8 +581,7 @@ function businessFactor(a) {
 }
 
 function businessDemand(a, day = dayNow()) {
-  let d = life.districts[blockId(facilities[a.i].door)];
-  return clamp(Math.round(d.trade + Math.sin(day * 1.7 + a.i * 2.3) * 18), 35, 100);
+  return demandIndex(blockId(facilities[a.i].door), day);
 }
 
 function businessPlan(a, plan) {

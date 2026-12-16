@@ -137,6 +137,8 @@ function bakeCity() {
       r(xx + 5, yy + 5, 26, 26, '#515f5e');
       for (let k = 0; k < 5; k++) l(xx + 6, yy + 7 + k * 5, xx + 29, yy + 7 + k * 5, '#86948c', 1);
     }
+    const district = districts[Math.floor(x / S)];
+    r(x, y + 6, w, 5, district.color);
     r(x, y + h - 16, w, 16, '#526661');
     for (let i = 0; i < 5; i++) r(x + 8 + i * 31, y + h - 12, 22, 7, '#b8c4b6');
     if (b.type) {
@@ -361,6 +363,21 @@ function renderWorld() {
   if (scene) drawInterior();
   else {
     g.drawImage(cityLayer, 0, 0);
+    for (const block of blocks) {
+      const profile = districts[block.i],
+        i = block.j * 5 + block.i;
+      txt(
+        names[block.i] + ' · ' + profile.industry,
+        block.x + 220,
+        block.y + 23,
+        profile.color,
+        12,
+        'center',
+        800
+      );
+      if (life.projects.some(plan => plan.i === i))
+        txt('復興工事中', block.x + 220, block.y + 39, '#f4d579', 11, 'center');
+    }
     for (let b of facilities)
       marker(
         b.door,

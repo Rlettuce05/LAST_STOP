@@ -112,7 +112,7 @@ function beginTurn(v, next, along = 0) {
   const l = lanes[v.edge],
     out = lanes[next],
     end = lanePoint(out, along),
-    bend = l.from === out.to ? 33 : 54;
+    bend = along > 0 ? 8 : l.from === out.to ? 33 : 54;
   v.turn = {
     next,
     along,
@@ -131,7 +131,7 @@ function yieldJunction(v, l) {
   for (const o of cars) {
     if (o === v) continue;
     if (o.traffic && !o.dead) {
-      if (o.turn && lanes[o.edge].to === l.to) return true;
+      if (o.turn && !o.turn.along && lanes[o.edge].to === l.to) return true;
       if (
         !o.turn &&
         lanes[o.edge].to === l.to &&
@@ -149,7 +149,7 @@ function yieldJunction(v, l) {
 function advanceTraffic(v, dt) {
   const l = lanes[v.edge];
   let travel = Infinity,
-    target = v.cruise;
+    target = (v.cruise * districts[blockId(v) % 5].traffic) / 100;
   if (!v.turn) {
     const left = l.length - v.along;
     let obstacle = null;
@@ -176,13 +176,22 @@ function advanceTraffic(v, dt) {
       // A blocked lane may be left by a physical U-turn only if the opposite lane is clear.
       const reverse = junctions[l.to].exits.find(i => lanes[i].to === l.from);
       const point = lanePoint(lanes[reverse], left);
-      if (obstacle && !obstacle.traffic && left > 65 && !cars.some(o => o !== v && dist(o, point) < 100)) {
+      // Reserve braking distance for oncoming traffic, not for the broken-down car in our lane.
+      if (
+        obstacle &&
+        (!obstacle.traffic || obstacle.dead) &&
+        left > 65 &&
+        !cars.some(
+          o => o !== v && dist(o, point) < (o.traffic && o.edge === reverse ? 175 : o.traffic ? 45 : 39)
+        )
+      ) {
         beginTurn(v, reverse, left);
         v.destination = null;
       } else {
         v.next =
           left < 1 && cars.some(o => !o.traffic && dist(o, junctions[l.to]) < 70) ? reverse : chooseExit(v);
-        v.waitSince = left < 1 ? time : null;
+        // Rerouting must not send a waiting car to the back of the junction queue.
+        if (left >= 1) v.waitSince = null;
         v.replanAt = time;
       }
       v.replans = (v.replans || 0) + 1;
@@ -224,6 +233,19 @@ function trafficTick(dt) {
   let active = 0;
   roadClock += dt;
   for (const v of cars) {
+    if (v.pullOver) {
+      if (time < v.pullOver.at) continue;
+      v.dir = Math.PI / 2;
+      v.y += Math.min(35 * dt, Math.max(0, v.pullOver.y - v.y));
+      if (v.y >= v.pullOver.y) {
+        v.eventLocked = false;
+        v.hp = Math.max(v.hp, 50);
+        v.dead = false;
+        v.pullOver = null;
+        v.dir = 0;
+      }
+      continue;
+    }
     if (v.service) {
       finishService(v);
       continue;

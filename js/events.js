@@ -100,6 +100,7 @@ function nextEventType() {
 
 function spawnCityEvent(type = nextEventType(), blockIndex = null) {
   let q8 = progress();
+  if (life.truceUntil > dayNow() && ['clash', 'raid'].includes(type)) return null;
   let war8 = ['clash', 'raid'].includes(type);
   if (war8 && (time - q8.lastWar < 190 || (q8.warDay === dayNow() && q8.warCount >= 1))) return null;
   let t = eventTypes.find(t => t.id === type);
@@ -118,12 +119,23 @@ function spawnCityEvent(type = nextEventType(), blockIndex = null) {
       ? choose(candidates.slice(0, Math.min(5, candidates.length)))
       : { b: blocks[blockIndex], i: blockIndex, q: cityPoint(blocks[blockIndex]) };
   if (!loc || cityEvents.some(e => e.block === loc.i)) return null;
+  // Never create a breakdown on top of approaching traffic. Reuse a recovered local car.
+  let stranded, breakdownPoint;
+  if (type === 'breakdown') {
+    stranded = cars.find(v => v.incidentBlock === loc.i && !v.driver && !v.stolen && !v.dead);
+    breakdownPoint =
+      stranded ||
+      [20, 115, -85, -165, 180]
+        .map(dx => ({ x: loc.q.x + dx, y: loc.q.y - 37 }))
+        .find(q => !cars.some(v => dist(v, q) < 80) && (scene || dist(p, q) > 55));
+    if (!breakdownPoint) return null;
+  }
   let e = {
     id: ++eventSerial,
     type,
     name: t.name,
     block: loc.i,
-    x: loc.q.x,
+    x: breakdownPoint ? breakdownPoint.x - 20 : loc.q.x,
     y: loc.q.y,
     remaining: t.duration,
     duration: t.duration,
@@ -135,6 +147,10 @@ function spawnCityEvent(type = nextEventType(), blockIndex = null) {
     officers: false
   };
   cityEvents.push(e);
+  life.incidents.unshift({ day: dayNow(), i: e.block, label: e.name });
+  life.incidents.length = Math.min(20, life.incidents.length);
+  eventStats.byType ??= {};
+  eventStats.byType[type] = (eventStats.byType[type] || 0) + 1;
   if (war8) {
     q8.lastWar = time;
     if (q8.warDay !== dayNow()) {
@@ -170,10 +186,15 @@ function spawnCityEvent(type = nextEventType(), blockIndex = null) {
     e.reward = 100;
     cityLog('ひったくり発生：被害者を助けられます');
   } else if (type === 'breakdown') {
-    e.vehicle = vehicle(e.x + 20, e.y - 37, 0, '#bdb18f');
+    e.vehicle = stranded;
+    if (!e.vehicle) {
+      e.vehicle = vehicle(e.x + 20, e.y - 37, 0, '#bdb18f');
+      e.vehicle.incidentBlock = e.block;
+      cars.push(e.vehicle);
+    }
+    e.vehicle.pullOver = null;
     e.vehicle.hp = 28;
     e.vehicle.eventLocked = true;
-    cars.push(e.vehicle);
     e.victim = cityActor(q(-18), -1, 'victim', e);
     e.reward = 75;
     cityLog('故障車：立ち往生している運転手がいます');
@@ -234,7 +255,7 @@ function finishCityEvent(e, success, reason, winner = null) {
     a.cityKind = 'retiring';
   }
   if (e.vehicle) {
-    e.vehicle.eventLocked = false;
+    e.vehicle.pullOver = { at: time + (success ? 1 : 12), y: e.y + 14 };
     if (success) e.vehicle.hp = 100;
   }
   cityEvents = cityEvents.filter(x => x !== e);

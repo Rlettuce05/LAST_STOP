@@ -230,3 +230,14 @@ button:focus-visible { outline: 3px solid #91daf0; outline-offset: 2px; }
   #workChoices { grid-template-columns: 1fr; }
   #maplegend { max-height: 15vh; overflow-y: auto; font-size: 10px; }
 }
+
+#empTabs { display: flex; flex-wrap: wrap; gap: 4px; margin: 14px 0; }
+#empTabs button { color: #c5d6d6; background: #273d45; padding: 9px 12px; }
+#empTabs [aria-pressed="true"] { background: #edcf93; color: #16242b; }
+#empClose { float: right; padding: 7px 12px; }
+#empTabs { clear: both; }
+#empBody p { overflow-wrap: anywhere; }
+@media (max-width: 420px) {
+  #empOverlay .modal { padding: 14px; }
+  #empTabs button { font-size: 11px; padding: 8px; }
+}

@@ -479,6 +479,16 @@ function cancelMission() {
   mission = null;
 }
 
+// The first dispatch uses the posted rate. Further orders compete for remaining local demand.
+function dispatchCount() {
+  return life.dispatch?.day === dayNow() ? life.dispatch.completed : 0;
+}
+function dispatchReward(job) {
+  const n = dispatchCount();
+  if (!n) return job.reward;
+  const demand = demandIndex(blockId(job.drop), dayNow());
+  return Math.max(10, Math.round((job.reward * demand) / (100 + 220 * n * n)));
+}
 function startMission() {
   if (mission) {
     if (confirm('進行中の仕事を中止しますか？ 報酬はありません。')) {
@@ -488,14 +498,14 @@ function startMission() {
     return;
   }
   const job = jobs[missionIndex++ % jobs.length];
-  mission = { ...job, stage: 'pickup', target: job.pick, vehicle: null };
+  mission = { ...job, reward: dispatchReward(job), stage: 'pickup', target: job.pick, vehicle: null };
   if (job.type === 'car') {
     mission.vehicle = vehicle(job.pick.x, job.pick.y, 0, '#d0a264');
     mission.vehicle.owner = 'dispatch';
     mission.vehicle.permit = 'dispatch';
     cars.push(mission.vehicle);
   }
-  feed('仕事開始：' + job.name);
+  feed('仕事開始：' + job.name + ' / $' + mission.reward);
 }
 
 function missionAdvance() {
@@ -509,6 +519,8 @@ function missionAdvance() {
 }
 
 function finishMission() {
+  if (!mission) return;
+  life.dispatch = { day: dayNow(), completed: dispatchCount() + 1 };
   cash += mission.reward;
   stats.jobs++;
   stats.earned += mission.reward;

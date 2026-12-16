@@ -245,7 +245,7 @@ function restoreProgress(data) {
       a.plan = 'steady';
       a.planUntil = dayNow() + 1;
     }
-    journal('v0.8へ移行：未記録の勤務実績は再評価が必要');
+    journal('旧セーブから移行：未記録の勤務実績は再評価が必要');
   }
   career.next = Math.max(career.next || 0, q.nextWork);
   if (q.detention > 0) journal('拘禁の残り時間を復元');

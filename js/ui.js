@@ -28,7 +28,10 @@ function tone(type) {
       v = audio.createGain();
     const noticeTone = type === 'notice';
     o.type = type === 'shot' ? 'sawtooth' : type === 'hit' ? 'triangle' : 'sine';
-    if (noticeTone) {
+    if (type === 'discover') {
+      o.frequency.setValueAtTime(440, t);
+      o.frequency.setValueAtTime(554, t + 0.06);
+    } else if (noticeTone) {
       o.frequency.setValueAtTime(660, t);
       o.frequency.setValueAtTime(880, t + 0.09);
     } else {
@@ -276,8 +279,9 @@ function updateLifeHUD() {
 function updateEnterpriseHUD() {
   if (!emp) return;
   let d = goalDefs.find((x, i) => !emp.milestones.includes(i));
-  $('empGoal').textContent =
-    (d ? '目標：' + d.name : '全成長目標達成') + ' / 施設 ' + emp.assets.length + ' / 純資産 $' + empNet();
+  $('empGoal').textContent = life.offers.length
+    ? '[B] 相談 ' + life.offers.length + '件 / ' + growthStage()
+    : (d ? '目標：' + d.name : '全成長目標達成') + ' / 施設 ' + emp.assets.length + ' / 純資産 $' + empNet();
 }
 
 function updateUI() {
