@@ -16,7 +16,8 @@ const onUpdate = [
   pedestrianTick,
   updateWorld,
   streetTick,
-  visitDistrict
+  visitDistrict,
+  flagNearPlaces
 ];
 
 const onRender = [renderWorld, renderImpact];

@@ -99,6 +99,7 @@ function updateSound() {
       position()
     );
     if (near) streetSound('traffic', near);
+    if (!scene) quarterAmbience();
     if (scene?.type === 'shop') note(144, 145, 0.6, 0.008, 'sine');
     if (!scene && blockId(p) === 0 && Math.floor(time * 1.5) % 7 === 0)
       streetSound('bell', { x: 197, y: 470 });
@@ -111,5 +112,41 @@ function updateSound() {
     const f = slow ? [196, 247, 294, 330, 392, 330, 294, 247] : [220, 330, 370, 440, 494, 440, 330, 277];
     note(f[step % 8], f[step % 8], 0.48, 0.024, 'sine', step % 2 ? 0.22 : -0.22);
     if (step % 4 === 0) note(f[step / 4] / 2, f[step / 4] / 2, 0.72, 0.046, 'triangle');
+  }
+}
+function quarterAmbience() {
+  const i = blockId(p),
+    q = quarterKeys[i],
+    phase = Math.floor(time * 1.5);
+  if (phase % 3 === 0) {
+    const alarm = nearest(
+      cityEvents.filter(e => ['aid', 'raid', 'clash'].includes(e.type)),
+      510,
+      p
+    );
+    if (alarm) {
+      const pan = (alarm.x - p.x) / 360,
+        v = 0.024 * (1 - dist(alarm, p) / 510);
+      note(530, 675, 0.5, v, 'sine', pan);
+      note(675, 530, 0.48, v, 'sine', pan, 0.43);
+    }
+  }
+  const site = placeByBlock.get(i) || cityPoint(blocks[i]),
+    pan = (site.x - p.x) / 340;
+  const volume = 0.027 * Math.max(0, 1 - dist(site, p) / 590);
+  if (q === 'pier') {
+    note(82 + Math.sin(time) * 12, 60, 0.78, volume * 0.8, 'triangle', pan);
+    if (phase % 17 === 1) note(142, 139, 1.8, volume, 'triangle', pan);
+  } else if (q === 'works' && minuteOfDay() >= 420 && minuteOfDay() < 1080 && phase % 6 === 0) {
+    for (let j = 0; j < 3; j++) note(178, 65, 0.12, volume, 'square', pan, j * 0.18);
+  } else if (q === 'homes' && partOfDay() !== 'night' && phase % 6 === 0) {
+    note(1270, 1830, 0.18, volume * 0.67, 'sine', pan);
+    note(1530, 1160, 0.14, volume * 0.58, 'sine', pan, 0.22);
+  } else if (q === 'night' && isEvening() && !life.street.station) {
+    const bass = [110, 147, 131, 165][phase % 4];
+    note(bass, bass, 0.46, volume, 'triangle', pan);
+  } else if (q === 'city' && phase % 11 === 1) {
+    note(788, 788, 0.41, volume, 'sine', pan);
+    note(652, 652, 0.43, volume, 'sine', pan, 0.19);
   }
 }

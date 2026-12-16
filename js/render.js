@@ -158,6 +158,7 @@ function bakeCity() {
     r(t.x, t.y, 5, 17, '#29383b');
     circ(t.x + 2, t.y, 6, '#d9d2a8', cg);
   }
+  bakeQuarters(cg);
   bakeTideRow(cg);
   seed = 353;
   for (let i = 0; i < 12000; i++) {
@@ -432,10 +433,12 @@ function drawMap(ctx, w, h, large) {
   for (let b of facilities) {
     let x = b.door.x * sx,
       y = b.door.y * sy;
-    circ(x, y, 5, b.type === 'job' ? '#f5b942' : '#4ade80', ctx);
-    txt(b.name, x, y - 9, '#e6eef4', 10, 'center', 700, ctx);
+    const state = doorState(b);
+    circ(x, y, 5, !state.open ? '#b49383' : b.type === 'job' ? '#f5b942' : '#4ade80', ctx);
+    txt(b.name + (state.open ? '' : ' ・ ' + state.label), x, y - 9, '#e6eef4', 10, 'center', 700, ctx);
   }
   cityMap(ctx, w, h, true);
+  drawLandmarks(ctx, w, h);
   gangMap(ctx, w, h, true);
   careerMap(ctx, w, h, true);
   let target = mission?.target;
@@ -460,27 +463,35 @@ function renderWorld() {
   if (scene) drawInterior();
   else {
     g.drawImage(cityLayer, 0, 0);
+    drawPlaces();
     drawStreet();
     for (const block of blocks) {
       const profile = districts[block.i],
         i = block.j * 5 + block.i;
-      txt(
-        names[block.i] + ' · ' + profile.industry,
-        block.x + 220,
-        block.y + 23,
-        profile.color,
-        12,
-        'center',
-        800
-      );
+      if (hudFull)
+        txt(
+          quarterAt(i).name + ' · ' + (placeByBlock.get(i)?.name ?? profile.industry),
+          block.x + 220,
+          block.y + 23,
+          profile.color,
+          12,
+          'center',
+          800
+        );
       if (life.projects.some(plan => plan.i === i))
         txt('復興工事中', block.x + 220, block.y + 39, '#f4d579', 11, 'center');
     }
     for (let b of facilities)
       marker(
         b.door,
-        b.type === 'job' ? '#f2cf79' : '#b9dfb4',
-        b.type === 'garage' ? 'GARAGE / FUEL [E]' : hudFull ? b.code : ''
+        !doorState(b).open ? '#edaa87' : b.type === 'job' ? '#f2cf79' : '#b9dfb4',
+        !doorState(b).open
+          ? doorState(b).label
+          : b.type === 'garage'
+          ? 'GARAGE / FUEL [E]'
+          : hudFull
+          ? b.code
+          : ''
       );
     if (mission) marker(mission.target, '#ffd37a', 'OBJECTIVE');
     if (waypoint) marker(waypoint, '#d5a8e8', 'WAYPOINT');

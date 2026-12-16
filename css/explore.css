@@ -173,6 +173,22 @@
   border-bottom: 0;
   height: 7px;
 }
+@media (max-width: 880px) and (pointer: fine) and (min-height: 481px) {
+  body #hud.explore #prompt {
+    bottom: 24px;
+  }
+  body #hud.explore #feed {
+    top: 12px;
+    bottom: auto;
+    left: 56%;
+    width: 34vw;
+  }
+  body #hud.explore #streetStatus {
+    bottom: 80px;
+    left: 50%;
+    transform: translateX(-50%);
+  }
+}
 @media (max-width: 880px), (pointer: coarse) {
   #hud.explore #leftHud {
     left: 8px;

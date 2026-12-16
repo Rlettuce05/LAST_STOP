@@ -491,7 +491,14 @@ function updateStreetHud() {
   $('soundToggle').setAttribute('aria-pressed', String(soundEnabled));
   if (p.seat) setPrompt('[E] 立ち上がる');
   else if (p.car && !atDepot() && !garageFuelTarget()) setPrompt('[F] 降車　[C] ホーン　[X] ライト');
-  if (!scene && blockId(p) === 0) $('district').textContent = '潮待ち通り';
+  if (!scene) {
+    const i = blockId(p),
+      place = placeByBlock.get(i);
+    $('district').textContent =
+      quarterAt(i).name +
+      ' / ' +
+      (place && life.street.discoveries.includes('seen-' + i) ? place.name : names[i % 5]);
+  }
   if (career.hunger <= 25) status.push('空腹　満腹 ' + Math.ceil(career.hunger) + '%');
   if (p.hp < 35) status.push('HP ' + Math.ceil(p.hp));
   if (career.debt > 0) status.push('未払い $' + career.debt + ' [L]');

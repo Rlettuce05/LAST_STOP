@@ -105,19 +105,24 @@ function spawnCityEvent(type = nextEventType(), blockIndex = null) {
   if (war8 && (time - q8.lastWar < 190 || (q8.warDay === dayNow() && q8.warCount >= 1))) return null;
   let t = eventTypes.find(t => t.id === type);
   if (!t || cityEvents.length >= 3) return null;
-  let pos = scene ? scene.b.door : p;
-  let candidates = blocks
+  // Local demand and safety influence the site, independently of the player's camera.
+  const candidates = blocks
     .map((b, i) => ({ b, i, q: cityPoint(b) }))
-    .filter(o => !cityEvents.some(e => e.block === o.i) && dist(o.q, pos) > 190 && dist(o.q, pos) < 1400);
-  if (!candidates.length)
-    candidates = blocks
-      .map((b, i) => ({ b, i, q: cityPoint(b) }))
-      .filter(o => !cityEvents.some(e => e.block === o.i));
-  candidates.sort((a, b) => dist(a.q, pos) - dist(b.q, pos));
-  let loc =
-    blockIndex === null
-      ? choose(candidates.slice(0, Math.min(5, candidates.length)))
-      : { b: blocks[blockIndex], i: blockIndex, q: cityPoint(blocks[blockIndex]) };
+    .filter(o => !cityEvents.some(e => e.block === o.i));
+  let loc = candidates.find(o => o.i === blockIndex);
+  if (blockIndex === null) {
+    const weights = candidates.map(({ i }) => {
+      const d = life.districts[i];
+      if (war8 || type === 'robbery') return 110 - d.safety;
+      if (type === 'breakdown') return trafficWeight(i);
+      return 30 + d.trade;
+    });
+    let draw = rand(
+      0,
+      weights.reduce((a, b) => a + b, 0)
+    );
+    loc = candidates.find((o, i) => (draw -= weights[i]) <= 0);
+  }
   if (!loc || cityEvents.some(e => e.block === loc.i)) return null;
   // Never create a breakdown on top of approaching traffic. Reuse a recovered local car.
   let stranded, breakdownPoint;

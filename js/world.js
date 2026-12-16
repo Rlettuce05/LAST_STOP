@@ -1,6 +1,6 @@
 'use strict';
 
-const BUILD_VERSION = 'REBUILD 01',
+const BUILD_VERSION = 'REBUILD 02',
   FUEL_DISTANCE = 520,
   SHIFT_NOTICE = 60,
   SHIFT_LATE = 90,

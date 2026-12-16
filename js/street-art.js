@@ -160,7 +160,7 @@ function drawStreet() {
       }
       rect(3, 1, 6, 4, '#fff2aa');
       rect(-8, 8, 17, 6, '#283234');
-    } else if (o.kind === 'board') {
+    } else if (o.kind === 'board' || o.kind === 'plaque') {
       rect(-17, -17, 34, 32, '#51412e');
       rect(-15, -15, 30, 23, '#a2774d');
       rect(-13, -13, 11, 17, '#eee0b9');
@@ -229,7 +229,21 @@ function drawLamps(v) {
 function drawLocalOutfit(a) {
   const profile = localById.get(a.residentId);
   if (!profile) return;
-  if (profile === locals[0]) {
+  if (profile.place) {
+    rect(-6, -9, 4, 18, profile.accent);
+    if (profile.place.i === 13 || profile.place.i === 14) {
+      circ(4, 0, 7, profile.accent);
+      rect(8, -6, 3, 12, profile.accent);
+      rect(4, -5, 2, 10, '#fff4bd');
+    } else if (profile.place.i === 2) {
+      line(-12, 0, -17, 6, '#8b412b', 3);
+      circ(-17, 6, 4, profile.accent);
+      circ(1, 0, 6, '#663523');
+    } else {
+      rect(1, -6, 4, 12, profile.accent);
+      rect(6, -4, 2, 8, '#27353a');
+    }
+  } else if (profile === locals[0]) {
     circ(-4, -3, 5.5, profile.accent);
     circ(1, 0, 6, profile.accent);
     rect(-4, -9, 3, 18, '#f7cc76');

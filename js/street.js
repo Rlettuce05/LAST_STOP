@@ -51,7 +51,8 @@ function initStreet(restoring = false) {
     const id = 'row-' + kind;
     if (!st.objects.some(o => o.id === id)) st.objects.push({ id, kind, x, y, label });
   }
-  for (const [i, profile] of locals.entries()) {
+  initPlaces();
+  for (const profile of locals) {
     const a = people.find(n => n.residentId === profile.id);
     if (!a) continue;
     const r = life.residents[profile.id];
@@ -110,10 +111,15 @@ function routineStep(a, dt) {
     steer(a, q, 55, dt, true);
     return true;
   }
-  s.until = time + wait + 0.01;
+  const visitor = profile.place && (profile.place.i === 5 || profile.place.i === 9);
+  const onDuty = visitor
+    ? minuteOfDay() >= 1140 || minuteOfDay() < 240
+    : minuteOfDay() >= 300 && minuteOfDay() < 1200;
+  s.until = time + (pose === 'home' && !onDuty ? 65 : pose === 'host' && onDuty ? 23 : wait) + 0.01;
   s.pose = pose || 'walk';
   a.dir = pose === 'shop' || pose === 'watch' ? -Math.PI / 2 : pose === 'play' ? Math.PI : Math.PI / 2;
-  if (pose === 'sit' && p.seat === 'row-bench' && !scene) {
+  if (pose === 'host') talkBubble(a, isEvening() ? profile.night : profile.day, 4);
+  else if (pose === 'sit' && p.seat === 'row-bench' && !scene) {
     s.pose = 'chat';
     a.dir = ang(a, p);
     talkBubble(a, 'お隣、いいですか？');
@@ -243,6 +249,11 @@ function streetAction(action) {
 function localChat(a, add, button) {
   const profile = localById.get(a.residentId);
   if (!profile) return;
+  if (profile.place) {
+    add('「' + (isEvening() ? profile.night : profile.day) + '」');
+    button('近くの話を聞く', () => add(isEvening() ? profile.place.night : profile.place.day));
+    return;
+  }
   const mina = profile === locals[0],
     r = life.residents[a.residentId];
   const text =
@@ -266,6 +277,7 @@ function localChat(a, add, button) {
 }
 let cabinet = null;
 function streetPanel(o, add, button) {
+  if (o.kind === 'plaque') return placePanel(placeByBlock.get(blockId(o)), add, button);
   $('lifeTitle').textContent = {
     board: '潮待ち通りの掲示板',
     drink: '自動販売機',
@@ -283,6 +295,10 @@ function streetPanel(o, add, button) {
     );
     button('裏通りのゲーム機を地図に記す', () => {
       waypoint = { x: 500, y: 294 };
+      closeLife();
+    });
+    button('第八駐車場の夜の集まりを地図に記す', () => {
+      waypoint = { x: 300, y: 1061 };
       closeLife();
     });
   } else if (o.kind === 'drink') {

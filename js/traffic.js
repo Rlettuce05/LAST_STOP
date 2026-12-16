@@ -80,7 +80,12 @@ function chooseExit(v) {
     start = current.to;
   if (v.destination == null || v.destination === start) {
     const options = junctions.map((_, i) => i).filter(i => i !== start && i !== current.from);
-    v.destination = choose(options);
+    const weights = options.map(i => trafficWeight(blockId(junctions[i])));
+    let draw = rand(
+      0,
+      weights.reduce((a, b) => a + b, 0)
+    );
+    v.destination = options.find((_, i) => (draw -= weights[i]) <= 0) ?? options.at(-1);
   }
   const costs = roadCosts(),
     best = junctions.map(() => Infinity),

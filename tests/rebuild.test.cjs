@@ -64,6 +64,7 @@ test('通常入力で掲示板を読み、休憩して裏路地の放送を見�
   await page.reload();
   await key('Enter');
   assert.deepEqual(await page.evaluate(() => life.street.discoveries), [
+    'seen-0',
     'row-board',
     'row-bench',
     'row-radio'
@@ -185,8 +186,8 @@ test('旧形式11の保存位置・住民関係・所持金・乱数を保って
         cash,
         time,
         rngState === raw.rngState,
-        life.street.objects.length,
-        people.filter(a => a.routine).length
+        life.street.objects.filter(o => o.id.startsWith('row-')).length,
+        people.filter(a => a.routine && localById.get(a.residentId)?.place === undefined).length
       ];
     }),
     [true, '知人', 11, 955, 298, 123, true, 6, 2]
@@ -274,4 +275,99 @@ test('省表示と常時表示の切替、危険・勤務の自動表示、遠�
   await page.reload();
   await page.keyboard.press('Enter');
   assert.equal(await page.locator('#cityEvents').isVisible(), true);
+});
+test('通常操作で第八駐車場を発見し、夜の会場案内から次の場所を選ぶ', async t => {
+  const page = await street(t, { live: true });
+  await page.keyboard.down('s');
+  await page.waitForFunction(() => cityDebug.player.y > 1056);
+  await page.keyboard.up('s');
+  await page.keyboard.down('a');
+  await page.waitForFunction(() => cityDebug.player.x < 318);
+  await page.keyboard.up('a');
+  await page.keyboard.press('e');
+  await page.getByRole('button', { name: /次の手がかり.*夜更け食堂/ }).click();
+  await page.keyboard.press('m');
+  assert.equal(await page.locator('#map').isVisible(), true);
+  assert.deepEqual(
+    await page.evaluate(() => [
+      life.street.discoveries.includes('seen-5'),
+      life.street.discoveries.includes('seen-9'),
+      waypoint.x,
+      waypoint.y
+    ]),
+    [true, false, 2750, 1091]
+  );
+});
+
+test('各地区の目印と住民の動線が通行でき、朝昼夕夜で活動が変わる', async t => {
+  const page = await street(t);
+  const result = await page.evaluate(() => {
+    init(42);
+    play();
+    const sites = [...life.street.objects, ...locals.flatMap(a => a.route.map(([x, y]) => ({ x, y })))];
+    const invalid = sites.filter(o => blocked(o.x, o.y, p.r)).length;
+    const seen = locals.map(() => new Set());
+    const peopleByID = new Map(people.map(a => [a.residentId, a]));
+    for (let j = 0; j < 2400; j++) {
+      update(0.08);
+      locals.forEach((a, i) => seen[i].add(peopleByID.get(a.id).routine.point));
+    }
+    const reached = locals.every((a, i) => seen[i].size === a.route.length);
+    const schedule = [6, 12, 17, 23].map(h => {
+      time = (1440 - 1060 + h * 60) / 3;
+      render();
+      return partOfDay();
+    });
+    return [invalid, reached, new Set(quarterKeys).size, landmarks.length, schedule];
+  });
+  assert.deepEqual(result, [0, true, 6, 7, ['morning', 'day', 'dusk', 'night']]);
+});
+
+test('閉店中の利用制限と従業員の入店、日付をまたぐ営業、治安悪化での早仕舞い', async t => {
+  const page = await street(t);
+  const result = await page.evaluate(() => {
+    init(42);
+    play();
+    const b = facilities.find(b => b.type === 'cafe');
+    p.x = b.door.x;
+    p.y = b.door.y;
+    const states = [17, 23, 1, 5, 12].map(h => {
+      time = (1440 - 1060 + h * 60) / 3;
+      return mayEnter(b);
+    });
+    interact();
+    const denied = !scene && actionNear().label.includes('閉店');
+    careerHire(
+      careers.find(c => c.id === 'cafe'),
+      b
+    );
+    interact();
+    const employee = scene?.b === b;
+    exitBuilding();
+    time = (1440 - 1060 + 3 * 60) / 3;
+    const before = doorState(b).open;
+    life.districts[blockId(b.door)].safety = 35;
+    return [states, denied, employee, before, !doorState(b).open];
+  });
+  assert.deepEqual(result, [[true, true, true, false, false], true, true, true, true]);
+});
+
+test('事件の候補は同じ時刻と地区条件なら観測位置に依存しない', async t => {
+  const page = await street(t);
+  const results = await page.evaluate(() =>
+    [false, true].map(inside => {
+      init(42);
+      play();
+      if (inside) {
+        const shop = facilities.find(b => b.type === 'shop');
+        enterBuilding(shop);
+      } else {
+        p.x = 2900;
+        p.y = 2190;
+      }
+      rngState = 852;
+      return ['aid', 'cargo', 'robbery'].map(kind => spawnCityEvent(kind).block);
+    })
+  );
+  assert.deepEqual(results[0], results[1]);
 });

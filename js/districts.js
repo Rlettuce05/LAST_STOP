@@ -66,7 +66,7 @@ function visitDistrict() {
   const i = blockId(position());
   if (life.visits.includes(i)) return;
   life.visits.push(i);
-  if (life.visits.length > 1) {
+  if (life.visits.length > 1 && hudFull) {
     feed(areaName(i) + ' / ' + districts[i % 5].special + ' [B]');
     tone('discover');
   }

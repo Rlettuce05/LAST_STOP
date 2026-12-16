@@ -25,7 +25,15 @@ function worldOptions() {
       else opts.push(a);
     }
   } else {
-    for (let b of facilities) opts.push({ ...b.door, kind: 'enter', ref: b, label: b.name + ' に入る' });
+    for (let b of facilities) {
+      const state = doorState(b);
+      opts.push({
+        ...b.door,
+        kind: 'enter',
+        ref: b,
+        label: b.name + (state.open ? ' に入る' : mayEnter(b) ? ' 従業員入口' : ' / ' + state.label)
+      });
+    }
     if (mission?.type === 'delivery')
       opts.push({
         ...mission.target,
@@ -97,6 +105,10 @@ function handleWorldAction(a) {
       cityInteract(a.ref);
       break;
     case 'enter':
+      if (!mayEnter(a.ref)) {
+        feed(a.ref.name + ' / ' + doorState(a.ref).label);
+        break;
+      }
       enterBuilding(a.ref);
       break;
     case 'exit':
