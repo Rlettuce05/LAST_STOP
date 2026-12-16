@@ -1,0 +1,267 @@
+'use strict';
+
+function actor(x, y, role = 'civil') {
+  return {
+    id: ++entitySerial,
+    x,
+    y,
+    r: 11,
+    hp: role === 'cop' ? 100 : 65,
+    role,
+    color:
+      role === 'cop'
+        ? '#456a90'
+        : role === 'clerk'
+        ? '#619b79'
+        : choose(['#c69a73', '#8b9eaa', '#c1b7a0', '#a47f8e', '#748d7c', '#c3a66f']),
+    dir: rand(0, TAU),
+    state: 'walk',
+    target: null,
+    route: null,
+    idx: 0,
+    wait: rand(0, 2),
+    cool: rand(0, 1),
+    dead: false,
+    path: [],
+    pathT: rand(0, 1),
+    panic: 0,
+    step: 0
+  };
+}
+
+function steer(a, b, s, dt, smart = false) {
+  if (!b) return;
+  let q = b;
+  if (smart) {
+    a.pathT -= dt;
+    if (los(a, b)) {
+      a.path = [];
+    } else {
+      if (a.pathT <= 0 || !a.path.length) {
+        a.path = findPath(a, b);
+        a.pathT = rand(0.8, 1.5);
+      }
+      while (a.path.length && dist(a, a.path[0]) < 14) a.path.shift();
+      q = a.path[0] || b;
+    }
+  }
+  let d = dist(a, q);
+  if (d < 3) return;
+  a.dir = ang(a, q);
+  move(a, Math.cos(a.dir) * Math.min(d, s * dt), Math.sin(a.dir) * Math.min(d, s * dt));
+  a.step += s * dt;
+}
+
+function freePoint() {
+  let b = bounds();
+  for (let k = 0; k < 40; k++) {
+    let x = rand(25, b.w - 25),
+      y = rand(25, b.h - 25);
+    if (!blocked(x, y, 15)) return { x, y };
+  }
+  return { x: p.x, y: p.y };
+}
+
+function bindResident(a, id, block, job) {
+  if (!life.residents[id]) {
+    let hash = [...id].reduce((n, c) => (Math.imul(n, 31) + c.charCodeAt(0)) >>> 0, 7);
+    life.residents[id] = {
+      name: firstNames[hash % 16] + ' ' + lastNames[Math.floor(hash / 16) % 12],
+      job: job || ['配達員', '会社員', '整備士', '学生', '住民'][hash % 5],
+      block,
+      friend: 0,
+      met: 0,
+      dead: false,
+      memories: []
+    };
+  }
+  a.residentId = id;
+  life.residents[id].actorId = a.id;
+  if (life.residents[id].dead) {
+    a.dead = true;
+    a.hp = 0;
+  }
+  return life.residents[id];
+}
+
+function remember(id, text, delta = 0) {
+  let r = life.residents[id];
+  if (!r || r.dead) return;
+  r.friend = clamp(r.friend + delta, -100, 100);
+  r.memories.unshift({ text, day: Math.floor(careerNow() / 1440) + 1 });
+  r.memories = r.memories.slice(0, 5);
+}
+
+function nearResident() {
+  return (
+    !p.car &&
+    nearest(
+      worldPeople().filter(a => a.residentId && !a.dead && a.panic <= 0),
+      65
+    )
+  );
+}
+
+// Keep the shop roster in sync even when an offer expires while the player is away.
+function syncStaff(i) {
+  const b = facilities[i],
+    room = interiors.get(b),
+    count = empAt(i)?.staff || 0;
+  if (career.id === 'owner' && career.site === i) career.employees = count;
+  if (!room) return;
+  let employed = 0;
+  room.people = room.people.filter(n => {
+    if (!n.enterpriseStaff || n.dead || ++employed <= count) return true;
+    const r = life.residents[n.residentId];
+    if (r) {
+      r.job = '元従業員';
+      r.employer = null;
+      remember(n.residentId, '店を離れた', -4);
+    }
+    return false;
+  });
+  if (room === scene && employed < count) placeStaff(b);
+}
+function placeStaff(b) {
+  const previous = scene.people.filter(n => n.enterpriseStaff && !n.dead);
+  scene.people = scene.people.filter(n => !n.enterpriseStaff);
+  let a = empAt(facilities.indexOf(b));
+  if (!a) return;
+  let candidates = [
+    { x: 500, y: 190 },
+    { x: 700, y: 360 },
+    { x: 420, y: 110 },
+    { x: 65, y: 450 },
+    { x: 700, y: 465 },
+    { x: 460, y: 415 }
+  ];
+  for (let j = 0; j < a.staff; j++) {
+    let q = candidates.find(q => !blocked(q.x, q.y, 14) && !scene.people.some(n => dist(n, q) < 45));
+    if (!q) break;
+    let n = previous[j] || actor(q.x, q.y, 'clerk');
+    n.employer = a.i;
+    bindResident(n, 'staff-' + n.id, blockId(b.door), '従業員').employer = a.i;
+    n.enterpriseStaff = true;
+    n.state = 'work';
+    n.color = '#77b6a0';
+    scene.people.push(n);
+  }
+}
+
+function hurt(a, n, byPlayer = false) {
+  if (a === p && mode === 'jail') return;
+  let alive = !a.dead,
+    record = a.residentId,
+    staffScene = alive && a.enterpriseStaff ? scene : null;
+  if (byPlayer && record && alive)
+    remember(record, accident ? '交通事故に遭った' : 'あなたから攻撃された', -35);
+  applyActorDamage(a, n, byPlayer);
+  if (alive && a.dead && record && life.residents[record]) {
+    life.residents[record].dead = true;
+    life.residents[record].employer = null;
+    journal(life.residents[record].name + ' が死亡');
+    districtImpact(life.residents[record].block, -4, -2);
+  }
+  if (staffScene && a.dead) {
+    let o = empAt(facilities.indexOf(staffScene.b));
+    if (o) {
+      o.staff = Math.max(0, o.staff - 1);
+      if (career.id === 'owner' && career.site === o.i) career.employees = o.staff;
+      empLog('従業員を失い、営業能力が低下した');
+    }
+  }
+  if (alive && a === p) p.damageAt = time;
+  if (byPlayer && alive && a !== p) {
+    p.lastHit = a.dead ? 'KO' : 'HIT';
+    impactFlash = 0.13;
+    shake = Math.max(shake, a.dead ? 5 : 2);
+  }
+}
+
+function pedestrianTick(elapsed) {
+  const inside = scene;
+  try {
+    scene = null;
+    walkPeople(people, elapsed, !!inside);
+    if (inside) {
+      scene = inside;
+      walkPeople(inside.people, elapsed, false);
+    }
+  } finally {
+    scene = inside;
+  }
+}
+function walkPeople(list, elapsed, outside) {
+  for (let a of list) {
+    if (a.dead || a.cityKind) continue;
+    a.pending = (a.pending || 0) + elapsed;
+    if (a.pending < 0.22 && (outside || dist(a, p) > 680)) continue;
+    const dt = a.pending;
+    a.pending = 0;
+    a.cool -= dt;
+    a.panic = Math.max(0, a.panic - dt);
+    if (a.role === 'cop') {
+      if (outside) continue;
+      if (!wanted) {
+        a.state = 'leave';
+        continue;
+      }
+      let d = dist(a, p);
+      if (d > 165 || !los(a, p)) steer(a, p, 140 + 10 * wanted, dt, true);
+      else {
+        a.dir = ang(a, p);
+        if (a.cool < 0) {
+          a.cool = rand(0.8, 1.4);
+          fire(a, a.dir, 'cop', 12 + wanted, 0.12);
+          tone('shot');
+        }
+      }
+      continue;
+    }
+    if (a.panic > 0) {
+      if (!a.target || dist(a, a.target) < 20 || a.pathT < -0.8) {
+        let dir = ang(a.fearPoint || (outside ? a : p), a) + rand(-0.7, 0.7),
+          q = {
+            x: clamp(a.x + Math.cos(dir) * 190, 20, bounds().w - 20),
+            y: clamp(a.y + Math.sin(dir) * 190, 20, bounds().h - 20)
+          };
+        a.target = blocked(q.x, q.y, 15) ? freePoint() : q;
+      }
+      steer(a, a.target, 175, dt, true);
+      continue;
+    }
+    if (a.state === 'flee') {
+      a.state = 'walk';
+      a.target = null;
+      a.fearPoint = null;
+    }
+    if (a.role === 'clerk') continue;
+    if (
+      !scene &&
+      p.car &&
+      Math.abs(p.car.speed) > 40 &&
+      dist(a, p.car) < 115 &&
+      Math.abs(wrap(ang(p.car, a) - p.car.dir)) < 0.65
+    ) {
+      let dir = ang(p.car, a),
+        q = { x: a.x + Math.cos(dir + Math.PI / 2) * 55, y: a.y + Math.sin(dir + Math.PI / 2) * 55 };
+      if (!blocked(q.x, q.y, a.r)) steer(a, q, 105, dt);
+      continue;
+    }
+    if (a.route) {
+      let q = a.route[a.idx];
+      if (dist(a, q) < 12) {
+        a.idx = (a.idx + 1) % a.route.length;
+        q = a.route[a.idx];
+      }
+      steer(a, q, 54, dt);
+    } else {
+      a.wait -= dt;
+      if (!a.target || dist(a, a.target) < 15 || a.wait < 0) {
+        a.target = freePoint();
+        a.wait = rand(3, 8);
+      }
+      steer(a, a.target, 42, dt, true);
+    }
+  }
+}

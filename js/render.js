@@ -1,0 +1,588 @@
+'use strict';
+
+function rect(x, y, w, h, c, ctx = g) {
+  ctx.fillStyle = c;
+  ctx.fillRect(x, y, w, h);
+}
+
+function line(x, y, X, Y, c, w = 1, ctx = g) {
+  ctx.strokeStyle = c;
+  ctx.lineWidth = w;
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+  ctx.lineTo(X, Y);
+  ctx.stroke();
+}
+
+function circ(x, y, r, c, ctx = g) {
+  ctx.fillStyle = c;
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, TAU);
+  ctx.fill();
+}
+
+function txt(s, x, y, c = '#e7e9df', size = 11, align = 'left', weight = 600, ctx = g) {
+  ctx.fillStyle = c;
+  ctx.font = `${weight} ${size}px system-ui,sans-serif`;
+  ctx.textAlign = align;
+  ctx.fillText(s, x, y);
+}
+
+function outline(x, y, w, h, c = '#172327', width = 1) {
+  g.strokeStyle = c;
+  g.lineWidth = width;
+  g.strokeRect(x, y, w, h);
+}
+
+function poly(points, c) {
+  g.fillStyle = c;
+  g.beginPath();
+  points.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
+  g.closePath();
+  g.fill();
+}
+
+function resize() {
+  Vw = innerWidth;
+  Vh = innerHeight;
+  dpr = Math.min(devicePixelRatio || 1, 2);
+  canvas.width = Math.round(Vw * dpr);
+  canvas.height = Math.round(Vh * dpr);
+  zoom = clamp(Math.min(Vw / 1050, Vh / 680), 0.55, 1.35);
+  if (scene) zoom = Math.min(zoom, Vw / 800, Vh / 570);
+}
+
+addEventListener('resize', resize);
+
+resize();
+
+const cityLayer = document.createElement('canvas');
+
+cityLayer.width = WW;
+
+cityLayer.height = WH;
+
+const cg = cityLayer.getContext('2d');
+
+function bakeCity() {
+  const r = (x, y, w, h, c) => rect(x, y, w, h, c, cg),
+    l = (x, y, X, Y, c, w) => line(x, y, X, Y, c, w, cg);
+  r(0, 0, WW, WH, '#3b4547');
+  for (let x = 0; x <= WW; x += S) {
+    r(x - 2, 0, 4, WH, '#b4a66b');
+    for (let y = 0; y < WH; y += 38) r(x - 32, y, 2, 16, '#7c8580');
+  }
+  for (let y = 0; y <= WH; y += S) {
+    r(0, y - 2, WW, 4, '#b4a66b');
+    for (let x = 0; x < WW; x += 38) r(x, y - 32, 16, 2, '#7c8580');
+  }
+  for (let b of blocks) {
+    r(b.x, b.y, b.w, b.h, '#76817c');
+    r(b.x + 9, b.y + 9, b.w - 18, b.h - 18, '#a0a49a');
+    r(b.x + 31, b.y + 31, b.w - 62, b.h - 62, '#858c83');
+    for (let i = 0; i < b.w; i += 31) {
+      l(b.x + i, b.y, b.x + i, b.y + 29, '#8b9690', 0.8);
+      l(b.x + i, b.y + b.h - 29, b.x + i, b.y + b.h, '#8b9690', 0.8);
+    }
+    for (let i = 0; i < b.h; i += 31) {
+      l(b.x, b.y + i, b.x + 29, b.y + i, '#8b9690', 0.8);
+      l(b.x + b.w - 29, b.y + i, b.x + b.w, b.y + i, '#8b9690', 0.8);
+    }
+    r(b.x + 1, b.y + 1, b.w - 2, 3, '#bac0b4');
+  }
+  for (let x = 600; x < WW; x += 600)
+    for (let y = 600; y < WH; y += 600) {
+      r(x - 80, y - 80, 160, 160, '#414c4d');
+      for (let k = -50; k < 55; k += 14) {
+        r(x + k, y - 73, 8, 19, '#b2b6a9');
+        r(x + k, y + 54, 8, 19, '#b2b6a9');
+        r(x - 73, y + k, 19, 8, '#b2b6a9');
+        r(x + 54, y + k, 19, 8, '#b2b6a9');
+      }
+    }
+  for (let park of parks) {
+    let { x, y, w, h } = park;
+    r(x, y, w, h, '#647e65');
+    r(x + w / 2 - 15, y, 30, h, '#b7b29c');
+    r(x, y + h / 2 - 15, w, 30, '#b7b29c');
+    circ(x + w / 2, y + h / 2, 37, '#b9b6a3', cg);
+    circ(x + w / 2, y + h / 2, 25, '#527f86', cg);
+    circ(x + w / 2, y + h / 2, 5, '#c2d5cd', cg);
+    for (let i = 0; i < 5; i++) r(x + 35 + i * 70, y + h - 35, 27, 9, '#786a4d');
+  }
+  for (let a of parking) {
+    r(a.x, a.y, a.w, a.h, '#535c5b');
+    for (let j = 0; j < 2; j++)
+      for (let i = 0; i < 6; i++) {
+        r(a.x + 10 + i * 58, a.y + 20 + j * 160, 2, 95, '#c1bda4');
+      }
+    txt('PARKING', a.x + 185, a.y + 352, '#aeb9b1', 19, 'center', 800, cg);
+  }
+  for (let b of buildings) {
+    let { x, y, w, h } = b;
+    r(x + 11, y + 14, w, h, '#263a3a66');
+    r(x, y, w, h, '#4a5855');
+    r(x + 5, y + 5, w - 10, h - 10, b.color);
+    r(x + 12, y + 12, w - 24, h - 24, b.roof === 1 ? '#777f79' : '#929991');
+    for (let i = 0; i < h - 30; i += 26) r(x + 8, y + 18 + i, w - 16, 1, '#626e6a45');
+    if (b.roof === 1) {
+      r(x + 30, y + 30, w - 60, h - 60, '#858f89');
+      r(x + 35, y + 35, w - 70, 12, '#aab4a6');
+    }
+    for (let i = 0; i < 2; i++) {
+      let xx = x + 28 + i * 65,
+        yy = y + 36 + i * 110;
+      r(xx + 5, yy + 5, 36, 44, '#34444255');
+      r(xx, yy, 36, 44, '#c4c7b7');
+      r(xx + 5, yy + 5, 26, 26, '#515f5e');
+      for (let k = 0; k < 5; k++) l(xx + 6, yy + 7 + k * 5, xx + 29, yy + 7 + k * 5, '#86948c', 1);
+    }
+    const district = districts[Math.floor(x / S)];
+    r(x, y + 6, w, 5, district.color);
+    r(x, y + h - 16, w, 16, '#526661');
+    for (let i = 0; i < 5; i++) r(x + 8 + i * 31, y + h - 12, 22, 7, '#b8c4b6');
+    if (b.type) {
+      r(x + 9, y + h - 40, w - 18, 25, b.type === 'job' ? '#8d7048' : '#405b5b');
+      txt(b.name, x + w / 2, y + h - 23, '#f0e7cb', 12, 'center', 800, cg);
+      r(b.door.x - 15, y + h - 3, 30, 16, '#304746');
+    } else txt(b.name, x + w / 2, y + h / 2 + 25, '#495653', 10, 'center', 700, cg);
+  }
+  for (let t of trees) {
+    circ(t.x + 7, t.y + 8, t.r, '#263d3855', cg);
+    circ(t.x, t.y, t.r, '#3c6152', cg);
+    circ(t.x - 4, t.y - 5, t.r * 0.68, '#78917a', cg);
+    circ(t.x + 6, t.y + 4, t.r * 0.53, '#567966', cg);
+  }
+  for (let t of streetProps) {
+    r(t.x + 3, t.y + 3, 8, 19, '#273a3955');
+    r(t.x, t.y, 5, 17, '#29383b');
+    circ(t.x + 2, t.y, 6, '#d9d2a8', cg);
+  }
+  seed = 353;
+  for (let i = 0; i < 12000; i++) {
+    let x = sr() * WW,
+      y = sr() * WH;
+    r(x, y, 1, 1, '#cbd3c212');
+  }
+}
+
+bakeCity();
+
+function marker(q, color, label) {
+  let pulse = 1 + 0.15 * Math.sin(time * 5);
+  circ(q.x, q.y, 20 * pulse, color + '30');
+  g.strokeStyle = color;
+  g.lineWidth = 2;
+  g.beginPath();
+  g.arc(q.x, q.y, 14 * pulse, 0, TAU);
+  g.stroke();
+  if (label) txt(label, q.x, q.y - 25, color, 10, 'center', 800);
+}
+
+function drawInterior() {
+  rect(0, 0, 800, 570, '#adb4a3');
+  for (let y = 16; y < 554; y += 32)
+    for (let x = 16; x < 784; x += 32) {
+      rect(x, y, 31, 31, (x + y) % 64 === 32 ? '#b8bdab' : '#b0b6a5');
+    }
+  rect(16, 16, 768, 35, '#687d77');
+  txt(scene.b.name, 400, 39, '#eee8d2', 17, 'center', 900);
+  for (let a of scene.solids) {
+    let { x, y, w, h, type } = a;
+    rect(x + 4, y + 6, w, h, '#3c4c4655');
+    rect(x, y, w, h, type === 'wall' ? '#304645' : '#62756e');
+    if (type !== 'wall') {
+      rect(
+        x + 3,
+        y + 3,
+        w - 6,
+        h - 6,
+        type === 'cooler' ? '#9dbbb6' : type === 'bed' ? '#d6ddcb' : type === 'table' ? '#a58f73' : '#919e91'
+      );
+      if (type === 'shelf' || type === 'cooler' || type === 'rack') {
+        for (let yy = y + 8; yy < y + h - 7; yy += 24)
+          for (let xx = x + 7; xx < x + w - 10; xx += 13)
+            rect(xx, yy, 9, 16, ['#c9ab71', '#a57565', '#c1c4a4', '#71958d'][Math.floor((xx + yy) / 13) % 4]);
+      }
+      if (type === 'counter') {
+        rect(x + w - 39, y + 7, 27, 23, '#354d4e');
+        rect(x + w - 35, y + 9, 19, 8, '#bbcdba');
+      }
+      if (type === 'bed') rect(x + 8, y + 7, 34, h - 14, '#e8ebde');
+    }
+    outline(x, y, w, h, '#334744', 1);
+  }
+  for (let a of scene.actions) marker(a, a.kind === 'rob' || a.kind === 'steal' ? '#b96c5d' : '#437a62', '');
+  marker(scene.exit, '#e3be70', 'EXIT');
+}
+
+function drawCar(v) {
+  g.save();
+  g.translate(v.x, v.y);
+  g.rotate(v.dir);
+  rect(-24, -12, 53, 28, '#182b2b60');
+  for (let x of [-16, 13]) for (let y of [-14, 10]) rect(x, y, 10, 5, '#18272b');
+  let c = v.dead ? '#414c4b' : v.color;
+  rect(-25, -12, 50, 24, c);
+  rect(-22, -10, 44, 20, c);
+  outline(-25, -12, 50, 24, '#27383c', 1.5);
+  rect(-12, -9, 7, 18, '#394e55');
+  rect(9, -9, 7, 18, '#354d54');
+  rect(-4, -9, 13, 18, c);
+  rect(-4, -10, 13, 2, '#c6ccc04a');
+  rect(20, -10, 5, 5, v.dead ? '#7f8580' : '#e9e2b4');
+  rect(20, 5, 5, 5, v.dead ? '#7f8580' : '#e9e2b4');
+  rect(-25, -10, 4, 5, v.braking ? '#ff261b' : '#ba685e');
+  rect(-25, 5, 4, 5, v.braking ? '#ff261b' : '#ba685e');
+  if (v.hit && time - v.hit < 0.3) outline(-27, -15, 54, 30, '#ff815e', 3);
+  if (v.service || v.dead) txt(v.service ? 'SERVICE' : '×', 0, -22, '#ffe09d', 12, 'center', 800);
+  if (v.hp < 40) {
+    circ(-18, 0, 8, '#38413db0');
+    circ(-24 + Math.sin(time * 6) * 4, -3, 7, '#777e7866');
+  }
+  if (v.police) {
+    rect(-3, -11, 6, 22, '#2c414e');
+    rect(-3, -10, 6, 7, Math.floor(time * 8) % 2 ? '#ed7770' : '#7e514d');
+    rect(-3, 3, 6, 7, Math.floor(time * 8) % 2 ? '#526d87' : '#7fbaff');
+  }
+  if (v.owned && !v.driver) {
+    circ(0, 0, 3, '#d1edaa');
+  }
+  if (v.workVehicle) {
+    rect(-9, -8, 18, 16, '#34575c');
+    txt(
+      v.kind === '救急車' ? '+' : v.kind === 'バス' ? 'BUS' : v.kind === 'タクシー' ? 'T' : 'D',
+      0,
+      4,
+      '#f7e4ac',
+      9,
+      'center',
+      900
+    );
+  }
+  if (v === p.car) {
+    outline(-27, -14, 54, 28, '#e7d7a0', 1.5);
+  }
+  g.restore();
+}
+
+function drawActor(a, player = false) {
+  if (a.onBoard) return;
+  g.save();
+  g.translate(a.x, a.y);
+  g.rotate(a.dir || 0);
+  let c = player ? (member >= 0 ? gangs[member].color : '#e5c484') : a.color;
+  if (a.dead) {
+    g.rotate(0.5);
+    rect(-15, -7, 27, 14, '#213a3a55');
+    rect(-15, -5, 17, 4, '#4b5350');
+    rect(-15, 1, 17, 4, '#4b5350');
+    rect(-5, -7, 16, 14, c);
+    circ(12, 0, 5, '#bdad98');
+    g.restore();
+    return;
+  }
+  let step = Math.sin(a.step * 0.13) * 3;
+  circ(3, 4, 13, '#1c30304f');
+  rect(-9 + step, -6, 10, 5, '#374745');
+  rect(-9 - step, 1, 10, 5, '#374745');
+  circ(0, 0, 10, c);
+  rect(-4, -10, 13, 5, c);
+  rect(-4, 5, 13, 5, c);
+  circ(4, 0, 5.5, player ? '#d0b19a' : '#c3a58b');
+  if (a.role === 'cop' || a.cityKind === 'fighter' || a.cityKind === 'officer' || a.cityKind === 'patrol') {
+    rect(1, -6, 7, 12, '#293f57');
+    rect(7, -4, 12, 4, '#29353a');
+  }
+  if (player && p.weapon !== 1) {
+    rect(8, -2, p.weapon === 3 ? 20 : 13, 4, '#243437');
+  }
+  if (player) {
+    g.strokeStyle = '#fff2c8';
+    g.lineWidth = 1;
+    g.beginPath();
+    g.arc(0, 0, 13, 0, TAU);
+    g.stroke();
+  }
+  g.restore();
+  if (!player && a.cityKind === 'injured') txt('+', a.x, a.y - 18, '#a5e3f0', 15, 'center', 900);
+  if (!player && a.panic > 0 && !a.cityKind) txt('!', a.x, a.y - 18, '#f3df9a', 13, 'center', 900);
+  if (!player && !a.dead && a.residentId && !p.car && dist(a, p) < 95) {
+    let r = life.residents[a.residentId];
+    if (r) txt(r.name, a.x, a.y - 23, '#f5e8c7', 10, 'center', 700);
+  }
+}
+
+function drawMap(ctx, w, h, large) {
+  let sx = w / WW,
+    sy = h / WH;
+  rect(0, 0, w, h, '#38484b', ctx);
+  for (let b of blocks) rect(b.x * sx, b.y * sy, b.w * sx, b.h * sy, '#7b887f', ctx);
+  for (let b of parks) rect(b.x * sx, b.y * sy, b.w * sx, b.h * sy, '#58735e', ctx);
+  for (let b of buildings) rect(b.x * sx, b.y * sy, b.w * sx, b.h * sy, '#56645e', ctx);
+  for (let b of facilities) {
+    let x = b.door.x * sx,
+      y = b.door.y * sy;
+    circ(x, y, large ? 5 : 3, b.type === 'job' ? '#f1ca76' : '#a1d5ad', ctx);
+    if (large) txt(b.name, x, y - 9, '#e4ebd9', 10, 'center', 700, ctx);
+  }
+  cityMap(ctx, w, h, large);
+  gangMap(ctx, w, h, large);
+  careerMap(ctx, w, h, large);
+  let target = mission?.target;
+  if (target) circ(target.x * sx, target.y * sy, large ? 7 : 5, '#ffcf73', ctx);
+  if (waypoint) circ(waypoint.x * sx, waypoint.y * sy, large ? 6 : 4, '#d6a1df', ctx);
+  for (let v of cars) if (v.police && !v.dead) circ(v.x * sx, v.y * sy, large ? 4 : 2.5, '#87baff', ctx);
+  for (let a of people)
+    if (a.role === 'cop' && !a.dead) circ(a.x * sx, a.y * sy, large ? 3 : 2, '#87baff', ctx);
+  let pos = scene ? scene.b.door : p;
+  circ(pos.x * sx, pos.y * sy, large ? 6 : 4, '#fff9e8', ctx);
+  if (!large && !scene) {
+    ctx.strokeStyle = '#e9e7ca77';
+    ctx.lineWidth = 0.8;
+    ctx.strokeRect(
+      (cam.x - Vw / (2 * zoom)) * sx,
+      (cam.y - Vh / (2 * zoom)) * sy,
+      (Vw / zoom) * sx,
+      (Vh / zoom) * sy
+    );
+  }
+  drawBusinessMap(ctx, w, h, large);
+}
+
+function renderWorld() {
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  rect(0, 0, Vw, Vh, '#182427');
+  g.save();
+  g.translate(
+    Vw / 2 + (shake ? (Math.random() * 2 - 1) * shake : 0),
+    Vh / 2 + (shake ? (Math.random() * 2 - 1) * shake : 0)
+  );
+  g.scale(zoom, zoom);
+  g.translate(-cam.x, -cam.y);
+  if (scene) drawInterior();
+  else {
+    g.drawImage(cityLayer, 0, 0);
+    for (const block of blocks) {
+      const profile = districts[block.i],
+        i = block.j * 5 + block.i;
+      txt(
+        names[block.i] + ' · ' + profile.industry,
+        block.x + 220,
+        block.y + 23,
+        profile.color,
+        12,
+        'center',
+        800
+      );
+      if (life.projects.some(plan => plan.i === i))
+        txt('復興工事中', block.x + 220, block.y + 39, '#f4d579', 11, 'center');
+    }
+    for (let b of facilities)
+      marker(
+        b.door,
+        b.type === 'job' ? '#f2cf79' : '#b9dfb4',
+        b.type === 'garage' ? 'GARAGE / FUEL [E]' : b.code
+      );
+    if (mission) marker(mission.target, '#ffd37a', 'OBJECTIVE');
+    if (waypoint) marker(waypoint, '#d5a8e8', 'WAYPOINT');
+    cityDraw();
+    gangDraw();
+  }
+  careerDraw();
+  let b = worldPeople();
+  for (let a of b) if (a.dead) drawActor(a);
+  for (let d of worldDrops()) {
+    rect(d.x - 7, d.y - 4, 14, 8, '#a4ce91');
+    outline(d.x - 7, d.y - 4, 14, 8, '#456f4d');
+  }
+  if (!scene)
+    for (let v of cars)
+      if (Math.abs(v.x - cam.x) < Vw / (2 * zoom) + 70 && Math.abs(v.y - cam.y) < Vh / (2 * zoom) + 70)
+        drawCar(v);
+  for (let a of b)
+    if (
+      !a.dead &&
+      Math.abs(a.x - cam.x) < Vw / (2 * zoom) + 30 &&
+      Math.abs(a.y - cam.y) < Vh / (2 * zoom) + 30
+    )
+      drawActor(a);
+  if (!p.car) drawActor(p, true);
+  for (let q of bullets) line(q.px, q.py, q.x, q.y, '#f6db9d', 1.8);
+  for (let f of fx) {
+    g.globalAlpha = clamp(f.life / f.max, 0, 1);
+    circ(f.x, f.y, 2, f.c);
+  }
+  g.globalAlpha = 1;
+  g.restore();
+  if (!scene) {
+    let hour = ((1060 + time * 3) % 1440) / 60,
+      night =
+        hour > 19 ? Math.min(0.25, (hour - 19) * 0.05) : hour < 6 ? Math.min(0.25, (6 - hour) * 0.05) : 0;
+    if (night) rect(0, 0, Vw, Vh, `rgba(16,35,65,${night})`);
+  }
+  if (p.hurt > 0) {
+    g.strokeStyle = `rgba(213,76,65,${p.hurt * 2})`;
+    g.lineWidth = 20;
+    g.strokeRect(0, 0, Vw, Vh);
+  }
+  if (mode === 'play' && !p.car && mouse.active) {
+    line(mouse.x - 8, mouse.y, mouse.x - 3, mouse.y, '#f1ead7');
+    line(mouse.x + 3, mouse.y, mouse.x + 8, mouse.y, '#f1ead7');
+    line(mouse.x, mouse.y - 8, mouse.x, mouse.y - 3, '#f1ead7');
+    line(mouse.x, mouse.y + 3, mouse.x, mouse.y + 8, '#f1ead7');
+  }
+}
+
+function gangDraw() {
+  for (let f = 0; f < 3; f++) marker(gangHQ[f], gangs[f].color, gangs[f].short + ' HQ');
+  if (gangTask) marker(gangTask.target, '#f4d38e', '◆ ' + gangTask.name);
+}
+
+function gangMap(ctx, w, h, large) {
+  let sx = w / WW,
+    sy = h / WH;
+  for (let f = 0; f < 3; f++) {
+    let q = gangHQ[f],
+      x = q.x * sx,
+      y = q.y * sy,
+      n = large ? 7 : 4;
+    rect(x - n, y - n, n * 2, n * 2, gangs[f].color, ctx);
+    if (large) txt(gangs[f].short + ' HQ', x, y - 12, gangs[f].color, 10, 'center', 800, ctx);
+  }
+  if (gangTask) {
+    let q = gangTask.target,
+      x = q.x * sx,
+      y = q.y * sy;
+    txt('◆', x, y + 4, '#ffe3a0', large ? 22 : 13, 'center', 900, ctx);
+  }
+}
+
+function cityDraw() {
+  for (let e of cityEvents) {
+    let q = eventPosition(e);
+    marker(q, e.type === 'clash' || e.type === 'raid' ? '#ff987e' : '#a5e3f0', e.name);
+    if (e.type === 'raid' || e.type === 'clash') {
+      g.strokeStyle = '#e3b9a240';
+      g.lineWidth = 2;
+      g.beginPath();
+      g.arc(e.x, e.y, 155, 0, TAU);
+      g.stroke();
+    }
+  }
+  for (let b of eventShots) line(b.px, b.py, b.x, b.y, '#f0c284', 1.6);
+  drawBusinesses();
+}
+
+function cityMap(ctx, w, h, large) {
+  let sx = w / WW,
+    sy = h / WH;
+  for (let i = 0; i < blocks.length; i++) {
+    let b = blocks[i],
+      f = gangs[territory[i]];
+    rect(b.x * sx, b.y * sy, b.w * sx, b.h * sy, f.color + '32', ctx);
+    ctx.strokeStyle = f.color + 'aa';
+    ctx.lineWidth = large ? 1.5 : 0.7;
+    ctx.strokeRect(b.x * sx, b.y * sy, b.w * sx, b.h * sy);
+  }
+  for (let e of cityEvents) {
+    let q = eventPosition(e),
+      x = q.x * sx,
+      y = q.y * sy,
+      c = e.type === 'clash' || e.type === 'raid' ? '#ff927e' : '#a5e3f0';
+    circ(x, y, large ? 7 : 4, c, ctx);
+    if (large) txt(e.name, x, y + 17, '#fff5e8', 10, 'center', 800, ctx);
+  }
+}
+
+function careerDraw() {
+  let c = careerDef(),
+    s = shift;
+  if (scene) {
+    if (s?.target.inside && scene.b === careerSite()) marker(s.target, '#efdc80', s.label);
+    return;
+  }
+  if (s?.returning) {
+    g.setLineDash([8, 7]);
+    g.strokeStyle = '#f6dc8b';
+    g.lineWidth = 3;
+    g.beginPath();
+    g.arc(s.target.x, s.target.y, 65, 0, TAU);
+    g.stroke();
+    g.setLineDash([]);
+  }
+  if (s) {
+    let q = s.target.inside ? careerSite().door : s.target;
+    marker(q, '#efdc80', 'WORK / ' + s.label);
+    if (s.vehicle && p.car !== s.vehicle) marker(s.vehicle, '#82d6cb', '業務車両');
+  } else if (c) marker(careerSite().door, '#efdc80', '勤務先 [J]');
+}
+
+function careerMap(ctx, w, h, large) {
+  if (!career.id) return;
+  let q = shift && !shift.target.inside ? shift.target : careerSite().door;
+  circ((q.x * w) / WW, (q.y * h) / WH, large ? 8 : 4, '#efdc80', ctx);
+  if (large) txt('WORK', (q.x * w) / WW, (q.y * h) / WH + 16, '#ffeb9a', 11, 'center', 900, ctx);
+}
+
+function drawBusinesses() {
+  for (let a of emp.assets) {
+    let b = facilities[a.i];
+    rect(b.x + 8, b.y + 8, b.w - 16, 20, '#2d695c');
+    txt(
+      'YOUR ' + (emp.network ? 'GROUP' : 'BUSINESS') + ' · ' + a.staff + ' STAFF',
+      b.x + b.w / 2,
+      b.y + 22,
+      '#e1f4d4',
+      10,
+      'center',
+      800
+    );
+  }
+  for (let r of emp.rivals)
+    for (let i of r.sites) {
+      let b = facilities[i];
+      rect(b.x + 8, b.y + 8, b.w - 16, 18, r.color);
+      txt(r.name, b.x + b.w / 2, b.y + 21, '#1b2930', 10, 'center', 800);
+    }
+}
+
+function drawBusinessMap(ctx, w, h, large) {
+  for (let a of emp.assets) {
+    let b = facilities[a.i];
+    ctx.save();
+    ctx.strokeStyle = '#c8f6ab';
+    ctx.lineWidth = large ? 2 : 1;
+    ctx.strokeRect((b.x * w) / WW, (b.y * h) / WH, (b.w * w) / WW, (b.h * h) / WH);
+    ctx.restore();
+    if (large) txt('OWNED', (b.door.x * w) / WW, (b.door.y * h) / WH + 13, '#d3ffb2', 10, 'center', 800, ctx);
+  }
+}
+
+function renderImpact() {
+  if (mode !== 'play') return;
+  if (time - p.attackAt < 0.13) txt('›', Vw / 2 + 32, Vh / 2 + 6, '#ffd77c', 24, 'center');
+  if (time - p.damageAt < 0.42)
+    txt('HP ' + Math.ceil(p.hp), Vw / 2, Vh / 2 - 45, '#ff9980', 16, 'center', 800);
+  if (impactFlash > 0)
+    txt(
+      p.lastHit,
+      mouse.active ? mouse.x : Vw / 2,
+      (mouse.active ? mouse.y : Vh / 2) - 18,
+      '#ffdd98',
+      12,
+      'center'
+    );
+  if (mode === 'play' && impactFlash > 0 && mouse.active && !p.car) {
+    let c = '#f0d9a4',
+      x = mouse.x,
+      y = mouse.y;
+    for (let [dx, dy] of [
+      [1, 1],
+      [-1, 1],
+      [1, -1],
+      [-1, -1]
+    ])
+      line(x + dx * 5, y + dy * 5, x + dx * 10, y + dy * 10, c, 2);
+  }
+}

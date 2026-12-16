@@ -1,6 +1,217 @@
 <!DOCTYPE html>
-<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>LAST STOP — HARBOR CITY</title><link rel="stylesheet" href="css/city.css"></head><body>
-<canvas id="game"></canvas><div id="hud"><div id="top"><div class="panel stats"><div class="cash" id="cash">$250</div><div class="stars" id="stars"></div><div class="row"><span>HP <b id="hp">100</b></span><span id="weapon">拳</span></div><div class="bar"><i id="hpbar"></i></div><div class="row muted"><span id="clock">17:40</span><span id="speed">ON FOOT</span></div></div></div><div id="leftHud"><div class="brand">LAST STOP<small id="buildVersion"></small></div><div id="mission" class="panel"><strong>FREE ROAM</strong><span id="objective"></span><div id="careerLine"></div><div id="shiftNotice" aria-live="polite"></div><div id="careerTaskLine"></div><div id="lifeLine"></div><div id="empGoal"></div></div><div id="cityEvents" class="panel"><div class="heading"><span>CITY INCIDENTS</span><span id="eventSummary"></span></div><div id="factionLine"></div><div id="memberLine"></div><div id="gangTaskLine"></div><div id="repLine"></div><div id="eventList"></div></div><div id="miniwrap"><canvas id="mini" width="250" height="200"></canvas><div id="district"></div><div id="districtLife"></div><button id="lifeButton">生活 [L]</button><button id="talkButton">会話 [T]</button><button id="empButton">経営 [B]</button></div></div><div id="feed"></div><div id="bottom"><div class="panel" id="controls"><kbd>WASD</kbd> 移動 / 運転　<kbd>Shift</kbd> ダッシュ / 低速運転<br><kbd>F</kbd> 乗降　<kbd>E</kbd> 調べる　<kbd>Space</kbd> ブレーキ<br><kbd>左クリック</kbd> 攻撃　<kbd>1–3</kbd> 武器　<kbd>R</kbd> 装填<br><kbd>J</kbd> 職業　<kbd>M</kbd> 地図　<kbd>Esc</kbd> ポーズ<br><kbd>T</kbd> 会話　<kbd>L</kbd> 資産　<kbd>H</kbd> 出頭　<kbd>B</kbd> 経営</div></div><div id="prompt"></div></div>
-<div id="touch"><div class="pad"><span></span><button data-key="w">▲</button><span></span><button data-key="a">◀</button><button data-key="s">▼</button><button data-key="d">▶</button></div><div class="actions"><button data-key="f">乗降</button><button data-key="e">調べる</button><button data-key="fire">攻撃</button><button data-key="r">装填</button><button data-key="m">地図</button><button data-key="space">制動</button><button data-key="weapon">武器</button><button data-key="j">職業</button></div></div>
-<div id="overlay"><div class="modal"><div class="eyebrow" id="otag">OPEN WORLD / PLAYABLE BUILD</div><h1 id="otitle">HARBOR<br>CITY.</h1><p id="otext">港湾都市の一日。車を走らせ、仕事を受ける。街では突発事件と三つのギャングの抗争が起こります。介入するか、見過ごすか。街の勢力図は変わり続けます。地図のHQマーカーからギャングに加入できます。Jキーで就職、Tキーで住民との会話、Lキーで生活と資産、Hキーで出頭できます。抗争は街の景気と人間関係にも影響します。Bキーで事業経営・融資・成長目標を確認できます。</p><p class="muted">外部素材・通信不要 / キーボード＋マウス推奨</p><div class="buttons"><button id="start">街に入る</button><button class="secondary" id="reset">新規ゲーム</button></div></div></div><div id="mapOverlay" class="hidden"><canvas id="map" width="1000" height="800"></canvas><button id="mapClose">閉じる [M]</button><div id="maplegend">黄色：仕事　緑：店舗　青：警察　赤：抗争　水色：事件　色枠：縄張り　HQ：組織拠点　◆：組織の依頼　WORK：職務　白：現在地　クリックで目的地設定</div></div>
-<div id="careerOverlay" class="hidden"><div class="modal"><div class="eyebrow">CAREER / CITY LIFE</div><h2>職業・生活</h2><p id="careerDescription"></p><p id="careerAccount"></p><div id="careerButtons"></div><div class="buttons"><button class="secondary" id="careerClose">閉じる [J / Esc]</button></div></div></div><div id="gangOverlay" class="hidden"><div class="modal"><div class="eyebrow">FACTION / HEADQUARTERS</div><h2 id="gangTitle"></h2><p id="gangDescription"></p><div id="gangButtons"></div><div class="buttons"><button class="secondary" id="gangClose">閉じる [Esc]</button></div></div></div><div id="lifeOverlay" class="hidden"><div class="modal"><div class="eyebrow">CITY LIFE / CONSEQUENCES</div><h2 id="lifeTitle"></h2><div id="lifeBody"></div><div class="buttons"><button class="secondary" id="lifeClose">閉じる [Esc]</button></div></div></div><div id="workOverlay" class="hidden"><div class="modal"><div class="eyebrow">ON SHIFT / TASK</div><h2 id="workTitle"></h2><p id="workDetail"></p><p class="muted" id="workErrors"></p><div id="workChoices"></div><div class="buttons"><button class="secondary" id="workCancel">中断 [Esc]</button></div></div></div><div id="empOverlay" class="hidden"><div class="modal"><div class="eyebrow">GROWTH / CAPITAL</div><h2>経営と影響力</h2><button id="empClose" class="secondary">閉じる [B]</button><div id="empBody"></div></div></div><script src="js/city.js"></script></body></html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>LAST STOP — HARBOR CITY</title>
+    <link rel="stylesheet" href="css/city.css" />
+  </head>
+  <body>
+    <canvas id="game"></canvas>
+    <div id="hud">
+      <div id="top">
+        <div class="panel stats">
+          <div class="cash" id="cash">$250</div>
+          <div class="stars" id="stars"></div>
+          <div class="row">
+            <span>
+              HP
+              <b id="hp">100</b>
+            </span>
+            <span id="weapon">拳</span>
+          </div>
+          <div class="bar"><i id="hpbar"></i></div>
+          <div class="row muted">
+            <span id="clock">17:40</span>
+            <span id="speed">ON FOOT</span>
+          </div>
+        </div>
+      </div>
+      <div id="leftHud">
+        <div class="brand">
+          LAST STOP
+          <small id="buildVersion"></small>
+        </div>
+        <div id="mission" class="panel">
+          <strong>FREE ROAM</strong>
+          <span id="objective"></span>
+          <div id="careerLine"></div>
+          <div id="shiftNotice" aria-live="polite"></div>
+          <div id="careerTaskLine"></div>
+          <div id="lifeLine"></div>
+          <div id="empGoal"></div>
+        </div>
+        <div id="cityEvents" class="panel">
+          <div class="heading">
+            <span>CITY INCIDENTS</span>
+            <span id="eventSummary"></span>
+          </div>
+          <div id="factionLine"></div>
+          <div id="memberLine"></div>
+          <div id="gangTaskLine"></div>
+          <div id="repLine"></div>
+          <div id="eventList"></div>
+        </div>
+        <div id="miniwrap">
+          <canvas id="mini" width="250" height="200"></canvas>
+          <div id="district"></div>
+          <div id="districtLife"></div>
+          <button id="lifeButton">生活 [L]</button>
+          <button id="talkButton">会話 [T]</button>
+          <button id="empButton">経営 [B]</button>
+        </div>
+      </div>
+      <div id="feed"></div>
+      <div id="bottom">
+        <div class="panel" id="controls">
+          <kbd>WASD</kbd>
+          移動 / 運転　
+          <kbd>Shift</kbd>
+          ダッシュ / 低速運転
+          <br />
+          <kbd>F</kbd>
+          乗降　
+          <kbd>E</kbd>
+          調べる　
+          <kbd>Space</kbd>
+          ブレーキ
+          <br />
+          <kbd>左クリック</kbd>
+          攻撃　
+          <kbd>1–3</kbd>
+          武器　
+          <kbd>R</kbd>
+          装填
+          <br />
+          <kbd>J</kbd>
+          職業　
+          <kbd>M</kbd>
+          地図　
+          <kbd>Esc</kbd>
+          ポーズ
+          <br />
+          <kbd>T</kbd>
+          会話　
+          <kbd>L</kbd>
+          資産　
+          <kbd>H</kbd>
+          出頭　
+          <kbd>B</kbd>
+          経営　<kbd>K</kbd> 保存
+        </div>
+      </div>
+      <div id="prompt"></div>
+    </div>
+    <div id="touch">
+      <div class="pad">
+        <span></span>
+        <button data-key="w">▲</button>
+        <span></span>
+        <button data-key="a">◀</button>
+        <button data-key="s">▼</button>
+        <button data-key="d">▶</button>
+      </div>
+      <div class="actions">
+        <button data-key="f">乗降</button>
+        <button data-key="e">調べる</button>
+        <button data-key="fire">攻撃</button>
+        <button data-key="r">装填</button>
+        <button data-key="m">地図</button>
+        <button data-key="space">制動</button>
+        <button data-key="weapon">武器</button>
+        <button data-key="j">職業</button>
+      </div>
+    </div>
+    <div id="overlay">
+      <div class="modal">
+        <div class="eyebrow" id="otag">OPEN WORLD / PLAYABLE BUILD</div>
+        <h1 id="otitle">
+          HARBOR
+          <br />
+          CITY.
+        </h1>
+        <p id="otext">
+          港湾都市の一日。車を走らせ、仕事を受ける。街では突発事件と三つのギャングの抗争が起こります。介入するか、見過ごすか。街の勢力図は変わり続けます。地図のHQマーカーからギャングに加入できます。Jキーで就職、Tキーで住民との会話、Lキーで生活と資産、Hキーで出頭できます。抗争は街の景気と人間関係にも影響します。Bキーで事業経営・融資・成長目標を確認できます。
+        </p>
+        <p class="muted">矢印・Tab で選択 / Enter で決定 / K で保存</p>
+        <div class="buttons">
+          <button id="start">街に入る</button>
+          <button class="secondary" id="reset">新規ゲーム</button>
+        </div>
+      </div>
+    </div>
+    <div id="mapOverlay" class="hidden">
+      <canvas id="map" width="1000" height="800"></canvas>
+      <button id="mapClose">閉じる [M]</button>
+      <div id="maplegend">
+        黄色：仕事　緑：店舗　青：警察　赤：抗争　水色：事件　色枠：縄張り　HQ：組織拠点　◆：組織の依頼　WORK：職務　白：現在地　クリックで目的地設定
+      </div>
+    </div>
+    <div id="careerOverlay" class="hidden">
+      <div class="modal">
+        <div class="eyebrow">CAREER / CITY LIFE</div>
+        <h2>職業・生活</h2>
+        <p id="careerDescription"></p>
+        <p id="careerAccount"></p>
+        <div id="careerButtons"></div>
+        <div class="buttons"><button class="secondary" id="careerClose">閉じる [J / Esc]</button></div>
+      </div>
+    </div>
+    <div id="gangOverlay" class="hidden">
+      <div class="modal">
+        <div class="eyebrow">FACTION / HEADQUARTERS</div>
+        <h2 id="gangTitle"></h2>
+        <p id="gangDescription"></p>
+        <div id="gangButtons"></div>
+        <div class="buttons"><button class="secondary" id="gangClose">閉じる [Esc]</button></div>
+      </div>
+    </div>
+    <div id="lifeOverlay" class="hidden">
+      <div class="modal">
+        <div class="eyebrow">CITY LIFE / CONSEQUENCES</div>
+        <h2 id="lifeTitle"></h2>
+        <div id="lifeBody"></div>
+        <div class="buttons"><button class="secondary" id="lifeClose">閉じる [Esc]</button></div>
+      </div>
+    </div>
+    <div id="workOverlay" class="hidden">
+      <div class="modal">
+        <div class="eyebrow">ON SHIFT / TASK</div>
+        <h2 id="workTitle"></h2>
+        <p id="workDetail"></p>
+        <p class="muted" id="workErrors"></p>
+        <div id="workChoices"></div>
+        <div class="buttons"><button class="secondary" id="workCancel">中断 [Esc]</button></div>
+      </div>
+    </div>
+    <div id="empOverlay" class="hidden">
+      <div class="modal">
+        <div class="eyebrow">GROWTH / CAPITAL</div>
+        <h2>経営と影響力</h2>
+        <button id="empClose" class="secondary">閉じる [B]</button>
+        <div id="empTabs" role="group" aria-label="経営メニュー">
+          <button data-tab="business">経営</button>
+          <button data-tab="district">地区情報</button>
+          <button data-tab="strategy">相談・記録</button>
+        </div>
+        <div id="empBody"></div>
+      </div>
+    </div>
+    <script src="js/world.js"></script>
+    <script src="js/npc.js"></script>
+    <script src="js/traffic.js"></script>
+    <script src="js/combat.js"></script>
+    <script src="js/justice.js"></script>
+    <script src="js/gang.js"></script>
+    <script src="js/events.js"></script>
+    <script src="js/career.js"></script>
+    <script src="js/life.js"></script>
+    <script src="js/economy.js"></script>
+    <script src="js/districts.js"></script>
+    <script src="js/render.js"></script>
+    <script src="js/ui.js"></script>
+    <script src="js/save.js"></script>
+    <script src="js/input.js"></script>
+    <script src="js/city.js"></script>
+  </body>
+</html>
