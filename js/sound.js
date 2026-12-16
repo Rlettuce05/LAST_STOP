@@ -1,0 +1,115 @@
+'use strict';
+
+// Short, distance-attenuated Web Audio cues. Use the audio clock, never the world RNG.
+let soundEnabled = true,
+  masterVolume = 0.7;
+let nextAmbience = 0,
+  nextBeat = 0,
+  patternIndex = 0,
+  motor = null;
+function unlockAudio() {
+  if (!soundEnabled) return;
+  try {
+    audio ||= new (window.AudioContext || window.webkitAudioContext)();
+    if (audio.state === 'suspended') audio.resume().catch(() => {});
+  } catch {
+    audio = null;
+  }
+}
+addEventListener('pointerdown', unlockAudio, { passive: true });
+addEventListener('keydown', unlockAudio);
+function note(hz, end, duration, level, shape = 'sine', pan = 0, delay = 0) {
+  if (!soundEnabled || !audio || audio.state !== 'running' || !masterVolume || level < 0.0001) return;
+  const t = audio.currentTime + delay,
+    osc = audio.createOscillator(),
+    gain = audio.createGain();
+  osc.type = shape;
+  osc.frequency.setValueAtTime(hz, t);
+  osc.frequency.exponentialRampToValueAtTime(end, t + duration);
+  gain.gain.setValueAtTime(0.00001, t);
+  gain.gain.exponentialRampToValueAtTime(Math.max(0.00002, masterVolume * level), t + 0.008);
+  gain.gain.exponentialRampToValueAtTime(0.00001, t + duration);
+  osc.connect(gain);
+  if (audio.createStereoPanner && pan) {
+    const node = audio.createStereoPanner();
+    node.pan.value = clamp(pan, -1, 1);
+    gain.connect(node).connect(audio.destination);
+  } else gain.connect(audio.destination);
+  osc.start(t);
+  osc.stop(t + duration + 0.01);
+}
+function streetSound(type, source) {
+  if (!soundEnabled || !audio || mode !== 'play') return;
+  const here = position(),
+    self = source === p || source === p.car;
+  const falloff = self ? 1 : Math.max(0, 1 - dist(here, source) / 520) * (scene ? 0.22 : 1);
+  if (!falloff) return;
+  const playNote = (hz, end, sec, gain, shape = 'sine', delay = 0) =>
+    note(hz, end, sec, gain * falloff, shape, self ? 0 : (source.x - here.x) / 360, delay);
+  if (type === 'step') {
+    const f = scene ? 230 : groundAt(p) === 'grass' ? 85 : groundAt(p) === 'paving' ? 154 : 112;
+    playNote(f, 46, 0.073, 0.033, 'triangle');
+  } else if (type === 'horn') {
+    playNote(384, 379, 0.41, 0.055, 'triangle');
+    playNote(488, 482, 0.36, 0.042, 'triangle');
+  } else if (type === 'can') {
+    playNote(1308, 680, 0.16, 0.035);
+    playNote(866, 550, 0.23, 0.022, 'triangle', 0.08);
+  } else if (type === 'chime') {
+    for (const [i, hz] of [659, 494, 554, 330].entries())
+      playNote(hz, hz * 0.998, 1.26, 0.075, 'sine', i * 0.34);
+  } else if (type === 'traffic') playNote(102, 62, 0.72, 0.013, 'triangle');
+  else if (type === 'skid') playNote(632, 198, 0.17, 0.017, 'sawtooth');
+  else if (type === 'bell') {
+    playNote(988, 988, 0.52, 0.027);
+    playNote(660, 660, 0.43, 0.021, 'sine', 0.14);
+  }
+}
+function silenceMotor() {
+  if (!motor) return;
+  motor.gain.gain.setTargetAtTime(0, audio.currentTime, 0.025);
+  motor.osc.stop(audio.currentTime + 0.12);
+  motor = null;
+}
+function updateSound() {
+  if (!soundEnabled || mode !== 'play' || !audio || audio.state !== 'running' || !masterVolume) {
+    silenceMotor();
+    return;
+  }
+  const t = audio.currentTime;
+  if (p.car && p.car.fuel) {
+    if (!motor) {
+      const osc = audio.createOscillator(),
+        gain = audio.createGain();
+      osc.type = 'triangle';
+      gain.gain.value = 0;
+      osc.connect(gain).connect(audio.destination);
+      osc.start();
+      motor = { osc, gain };
+    }
+    const speed = Math.abs(p.car.speed);
+    motor.osc.frequency.setTargetAtTime(48 + speed * 0.18 + (speed % 93) * 0.54, t, 0.06);
+    motor.gain.gain.setTargetAtTime((0.019 + speed * 0.00008) * masterVolume, t, 0.04);
+  } else silenceMotor();
+  if (t >= nextAmbience) {
+    nextAmbience = t + 0.64;
+    const near = nearest(
+      cars.filter(v => v.traffic && v.speed > 40),
+      300,
+      position()
+    );
+    if (near) streetSound('traffic', near);
+    if (scene?.type === 'shop') note(144, 145, 0.6, 0.008, 'sine');
+    if (!scene && blockId(p) === 0 && Math.floor(time * 1.5) % 7 === 0)
+      streetSound('bell', { x: 197, y: 470 });
+    if (p.car?.slip && Math.abs(p.car.speed) > 45) streetSound('skid', p);
+  }
+  if (life.street.station && t >= nextBeat) {
+    const slow = life.street.station === 2,
+      step = patternIndex++ % 16;
+    nextBeat = t + (slow ? 0.39 : 0.27);
+    const f = slow ? [196, 247, 294, 330, 392, 330, 294, 247] : [220, 330, 370, 440, 494, 440, 330, 277];
+    note(f[step % 8], f[step % 8], 0.48, 0.024, 'sine', step % 2 ? 0.22 : -0.22);
+    if (step % 4 === 0) note(f[step / 4] / 2, f[step / 4] / 2, 0.72, 0.046, 'triangle');
+  }
+}

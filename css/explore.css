@@ -1,0 +1,292 @@
+/* Compact street view. Press V to retain the complete dashboard. */
+#hud.explore #cityEvents,
+#hud.explore #buildVersion,
+#hud.explore #districtLife,
+#hud.explore #bottom,
+#hud.explore #lifeLine,
+#hud.explore #empGoal,
+#hud.explore #speedometer.on-foot,
+#hud.explore:not(.showWork) #mission,
+#hud.explore:not(.showCash) .card-identity,
+#hud.explore:not(.inDanger) .card-vitals,
+#hud.explore:not(.inDanger) .card-weapon,
+#hud:not(.driving) #hornButton,
+#hud:not(.driving) #lightButton,
+#hud:not(.explore) #soundToggle,
+#hud:not(.explore) #hornButton,
+#hud:not(.explore) #lightButton,
+#streetStatus:empty {
+  display: none;
+}
+#hud.explore #leftHud {
+  inset: 12px auto auto 14px;
+  width: min(315px, 47vw);
+  max-height: none;
+  overflow: visible;
+}
+#hud.explore .loc-bar {
+  display: flex;
+  width: max-content;
+  min-width: 0;
+  max-width: 100%;
+  padding: 7px 12px;
+  background: #182c30e6;
+  color: #f6ebd0;
+}
+#hud.explore #clock {
+  color: #ffd891;
+}
+#hud.explore #miniwrap {
+  position: fixed;
+  top: 18px;
+  right: 20px;
+  margin: 0;
+  border: 0;
+  width: auto;
+  max-width: none;
+  padding: 0;
+  box-shadow: none;
+  background: none;
+  backdrop-filter: none;
+  overflow: visible;
+}
+#hud.explore .radar-shell {
+  display: block;
+  width: 114px;
+  height: 114px;
+  border-color: #e8dfba90;
+  box-shadow: 0 3px 15px #17212466;
+}
+#hud.explore #top {
+  right: 158px;
+  top: 15px;
+}
+#hud.explore .quick-actions {
+  display: none;
+}
+#hud.explore #mission {
+  height: auto;
+  max-height: none;
+  width: 100%;
+  margin-top: 37px;
+}
+#hud.explore #mission :is(#objective, #careerTaskLine, #careerLine) {
+  display: block;
+  white-space: normal;
+  overflow: visible;
+  max-height: none;
+  font-size: 12px;
+}
+#hud.explore #prompt {
+  left: 50%;
+  right: auto;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 74vw;
+  bottom: 26px;
+  padding: 8px 14px;
+  font-size: 13px;
+}
+#hud.explore #feed {
+  top: 16px;
+  left: 50%;
+  width: min(34vw, 400px);
+  transform: translateX(-50%);
+}
+#hud.explore #feed div:nth-child(n + 3) {
+  display: none;
+}
+.street-tools {
+  position: absolute;
+  bottom: 80px;
+  right: 166px;
+  display: flex;
+  gap: 4px;
+}
+#hud.explore .street-tools {
+  top: 47px;
+  left: 14px;
+  bottom: auto;
+  right: auto;
+}
+.street-tools button {
+  pointer-events: auto;
+  padding: 6px 10px;
+  font: 600 11px var(--font-ui);
+  background: #17292edd;
+  color: #f5e6c8;
+  border: 1px solid #f1e6c533;
+  border-radius: 7px;
+  box-shadow: none;
+}
+.street-tools button:hover {
+  background: #375459;
+}
+#streetStatus {
+  position: absolute;
+  bottom: 83px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: 55vw;
+  text-align: center;
+  padding: 7px 11px;
+  border-radius: 8px;
+  background: #17272fe8;
+  color: #ffdbaa;
+  font-size: 12px;
+}
+#hud:not(.explore) #streetStatus {
+  bottom: 103px;
+}
+.catchTrack {
+  position: relative;
+  height: 74px;
+  overflow: hidden;
+  margin: 16px 4px;
+  background: linear-gradient(#668e93 59%, #32657a 60%, #204559 65%);
+  border: 2px solid #65818a;
+  border-radius: 8px;
+}
+.catchTrack i,
+.catchTrack b {
+  position: absolute;
+  transform: translateX(-50%);
+  background: #f7bd57;
+}
+.catchTrack i {
+  width: 18%;
+  height: 17px;
+  bottom: 24px;
+  border: 3px double #765124;
+}
+.catchTrack b {
+  width: 4px;
+  height: 25px;
+  top: 0;
+  background: #fff;
+}
+.catchTrack b::after {
+  content: '';
+  position: absolute;
+  inset: auto -4px -5px -4px;
+  border: 3px solid white;
+  border-bottom: 0;
+  height: 7px;
+}
+@media (max-width: 880px), (pointer: coarse) {
+  #hud.explore #leftHud {
+    left: 8px;
+    top: 7px;
+    width: min(55vw, 275px);
+  }
+  #hud.explore #miniwrap {
+    top: 12px;
+    right: 11px;
+    bottom: auto;
+    left: auto;
+  }
+  #hud.explore .radar-shell {
+    width: 80px;
+    height: 80px;
+  }
+  #hud.explore .street-tools {
+    top: 39px;
+    left: 8px;
+    max-width: calc(100vw - 105px);
+    flex-wrap: wrap;
+  }
+  .street-tools button {
+    font-size: 10px;
+    padding: 6px 7px;
+  }
+  #hud:not(.explore) .street-tools {
+    right: 8px;
+    bottom: 190px;
+  }
+  #hud.explore #top {
+    right: 9px;
+    top: 102px;
+    width: 38vw;
+  }
+  #hud.explore #feed {
+    top: auto;
+    bottom: 243px;
+    right: auto;
+    left: 50%;
+    width: 90vw;
+    max-height: 46px;
+  }
+  #hud.explore #prompt {
+    bottom: 188px;
+    max-width: 92vw;
+    white-space: normal;
+    font-size: 11px;
+  }
+  #hud.explore #mission {
+    margin-top: 66px;
+  }
+  #streetStatus {
+    top: auto;
+    bottom: 144px;
+    left: 7px;
+    max-width: calc(100vw - 118px);
+    transform: none;
+    font-size: 11px;
+  }
+}
+@media (max-height: 480px) {
+  #hud.explore #miniwrap {
+    top: 9px;
+  }
+  #hud.explore .radar-shell {
+    width: 64px;
+    height: 64px;
+  }
+  #hud.explore #prompt {
+    bottom: 12px;
+    max-width: calc(100vw - 282px);
+    left: 54%;
+    padding: 6px 8px;
+  }
+  #hud.explore #mission {
+    margin-top: 28px;
+  }
+  #hud.explore #feed {
+    bottom: auto;
+    top: 6px;
+    left: 67%;
+    width: 29vw;
+  }
+  #hud.explore #top {
+    right: 92px;
+    top: 46px;
+    width: 26vw;
+  }
+  #hud.explore #streetStatus {
+    bottom: 77px;
+    left: 52%;
+    transform: translateX(-50%);
+    max-width: 45vw;
+  }
+}
+@media (pointer: coarse) {
+  #hud.explore .quick-actions {
+    display: flex;
+    position: fixed;
+    top: 74px;
+    left: 8px;
+  }
+  #hud.explore .quick-actions button {
+    padding: 4px 6px;
+    font-size: 10px;
+  }
+  #hud.explore .street-tools button[data-key] {
+    font-size: 10px;
+  }
+  #hud.explore.driving .quick-actions {
+    display: none;
+  }
+  #hud.explore #mission {
+    margin-top: 68px;
+  }
+}

@@ -129,6 +129,7 @@ function commitCrime(a) {
 
 function lifeSurrender() {
   if (!life.casePoints && !wanted) return;
+  p.seat = null;
   let points = Math.max(1, life.casePoints),
     q = progress(),
     fine = points * 65 + life.convictions * 45 + q.illicit,

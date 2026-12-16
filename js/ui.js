@@ -1,14 +1,12 @@
 'use strict';
 
 const WEAPON_SVGS = {
-  fist:
-    '<svg viewBox="0 0 64 28"><path fill="currentColor" d="M22 10c0-2 1.5-3.5 3.5-3.5h1.5V5c0-1.5 1.2-2.5 2.7-2.5 1.2 0 2.2.8 2.5 1.9.5-.7 1.3-1.1 2.2-1.1 1.5 0 2.6 1.1 2.6 2.6v.4c.5-.4 1.1-.6 1.8-.6 1.5 0 2.7 1.2 2.7 2.7v6.6c0 4.8-3.6 8.5-8.5 8.5h-4.5c-3.8 0-6.5-2.7-6.5-6.5V10Zm2.8 3.5h11.5v-1.8H24.8v1.8Z"/></svg>',
+  fist: '<svg viewBox="0 0 64 28"><path fill="currentColor" d="M22 10c0-2 1.5-3.5 3.5-3.5h1.5V5c0-1.5 1.2-2.5 2.7-2.5 1.2 0 2.2.8 2.5 1.9.5-.7 1.3-1.1 2.2-1.1 1.5 0 2.6 1.1 2.6 2.6v.4c.5-.4 1.1-.6 1.8-.6 1.5 0 2.7 1.2 2.7 2.7v6.6c0 4.8-3.6 8.5-8.5 8.5h-4.5c-3.8 0-6.5-2.7-6.5-6.5V10Zm2.8 3.5h11.5v-1.8H24.8v1.8Z"/></svg>',
   pistol:
     '<svg viewBox="0 0 64 28"><path fill="currentColor" d="M12 7h37v4.5h-4.5l-1 2.5H27.5l-2.6 9.5H17l2.5-9.5H14l-2-2.2V7Zm38 1.5h3v3h-3v-3Z"/></svg>',
   shotgun:
     '<svg viewBox="0 0 64 28"><path fill="currentColor" d="M5 10h42v2.2h12v2.6H47v2.4H33l-1.5 2.3H24l1.2-2.3H15.5L8.5 23H4l4.5-6.8V10Zm21 7.2h6.5v-2.2H26v2.2Z"/></svg>',
-  car:
-    '<svg viewBox="0 0 64 28"><path fill="currentColor" d="M12 14.5 17.5 8h24l6.5 6.5h4.5c1.4 0 2.5 1.1 2.5 2.5v3.5h-4.8a4.7 4.7 0 0 1-9.4 0H23.2a4.7 4.7 0 0 1-9.4 0H9V17c0-1.4 1.1-2.5 2.5-2.5H12Zm6.5 8.2a2.7 2.7 0 1 0 0-5.4 2.7 2.7 0 0 0 0 5.4Zm27 0a2.7 2.7 0 1 0 0-5.4 2.7 2.7 0 0 0 0 5.4ZM19.2 10.4 15.8 14h28.8l-3.6-3.6H19.2Z"/></svg>'
+  car: '<svg viewBox="0 0 64 28"><path fill="currentColor" d="M12 14.5 17.5 8h24l6.5 6.5h4.5c1.4 0 2.5 1.1 2.5 2.5v3.5h-4.8a4.7 4.7 0 0 1-9.4 0H23.2a4.7 4.7 0 0 1-9.4 0H9V17c0-1.4 1.1-2.5 2.5-2.5H12Zm6.5 8.2a2.7 2.7 0 1 0 0-5.4 2.7 2.7 0 0 0 0 5.4Zm27 0a2.7 2.7 0 1 0 0-5.4 2.7 2.7 0 0 0 0 5.4ZM19.2 10.4 15.8 14h28.8l-3.6-3.6H19.2Z"/></svg>'
 };
 
 let lastWeaponArt = '';
@@ -53,6 +51,7 @@ function renderFeed() {
 }
 
 function tone(type) {
+  if (!soundEnabled || !masterVolume) return;
   try {
     audio ||= new (window.AudioContext || window.webkitAudioContext)();
     if (audio.state === 'suspended') audio.resume();
@@ -71,7 +70,7 @@ function tone(type) {
       o.frequency.setValueAtTime(type === 'shot' ? 125 : type === 'hit' ? 80 : 520, t);
       o.frequency.exponentialRampToValueAtTime(type === 'shot' ? 35 : 160, t + 0.12);
     }
-    v.gain.setValueAtTime(type === 'shot' ? 0.045 : 0.035, t);
+    v.gain.setValueAtTime((type === 'shot' ? 0.045 : 0.035) * masterVolume, t);
     v.gain.exponentialRampToValueAtTime(0.001, t + (noticeTone ? 0.24 : 0.15));
     o.connect(v).connect(audio.destination);
     o.start();
@@ -409,8 +408,16 @@ function updateLifeHUD() {
   $('districtLife').textContent =
     '治安 ' + Math.round(d.safety) + ' / 景気 ' + Math.round(d.trade) + ' / 未処理事件 ' + life.casePoints;
   let a = nearResident();
-  if (a && !actionNear() && !p.car)
-    setPrompt('[T] ' + life.residents[a.residentId].name + ' と話す');
+  if (a && !p.car) {
+    const instruction = actionNear();
+    if (!instruction || a.routine)
+      setPrompt(
+        (instruction ? '[E] ' + instruction.label + '　' : '') +
+          '[T] ' +
+          life.residents[a.residentId].name +
+          ' と話す'
+      );
+  }
 }
 
 function updateEnterpriseHUD() {
@@ -425,4 +432,83 @@ function updateUI() {
   updateBaseHUD();
   updateLifeHUD();
   updateEnterpriseHUD();
+  updateStreetHud();
+}
+
+let hudFull = false,
+  lastCash = null,
+  cashUntil = 0;
+try {
+  hudFull = localStorage.getItem('harbor-full-hud') === 'yes';
+  soundEnabled = localStorage.getItem('harbor-sound') !== 'off';
+} catch {}
+function streetKey(key) {
+  if (mode !== 'play') return false;
+  if (key === 'v') {
+    hudFull = !hudFull;
+    try {
+      localStorage.setItem('harbor-full-hud', hudFull ? 'yes' : 'no');
+    } catch {}
+  } else if (key === 'u') {
+    soundEnabled = !soundEnabled;
+    if (soundEnabled) {
+      unlockAudio();
+      tone('pickup');
+    } else silenceMotor();
+    try {
+      localStorage.setItem('harbor-sound', soundEnabled ? 'on' : 'off');
+    } catch {}
+  } else if (key === 'c' && p.car) {
+    if (time - (p.car.hornAt ?? -2) < 0.6) return true;
+    p.car.hornAt = time;
+    streetSound('horn', p.car);
+    reactToSound(p.car, 'horn');
+  } else if (key === 'x' && p.car) {
+    p.car.lamps = !(p.car.lamps ?? isEvening());
+    feed(p.car.lamps ? 'ライト点灯' : 'ライト消灯');
+  } else return false;
+  updateUI();
+  return true;
+}
+$('hudToggle').onclick = () => streetKey('v');
+$('soundToggle').onclick = () => streetKey('u');
+function updateStreetHud() {
+  const root = $('hud'),
+    status = [];
+  if (lastCash != null && lastCash !== cash) cashUntil = time + 4;
+  lastCash = cash;
+  root.classList.toggle('explore', !hudFull);
+  root.classList.toggle('driving', !!p.car);
+  root.classList.toggle(
+    'inDanger',
+    !!(wanted || p.hurt || p.hp < 35 || p.weapon !== 1 || p.cool > 0 || mouse.down || keys.has('fire'))
+  );
+  root.classList.toggle('showCash', time < cashUntil || !!wanted);
+  root.classList.toggle('showWork', !!(shift || mission || $('shiftNotice').textContent));
+  $('hudToggle').textContent = hudFull ? '探索 [V]' : '詳細 [V]';
+  $('hudToggle').setAttribute('aria-pressed', String(hudFull));
+  $('soundToggle').textContent = soundEnabled ? '音あり [U]' : '消音 [U]';
+  $('soundToggle').setAttribute('aria-pressed', String(soundEnabled));
+  if (p.seat) setPrompt('[E] 立ち上がる');
+  else if (p.car && !atDepot() && !garageFuelTarget()) setPrompt('[F] 降車　[C] ホーン　[X] ライト');
+  if (!scene && blockId(p) === 0) $('district').textContent = '潮待ち通り';
+  if (career.hunger <= 25) status.push('空腹　満腹 ' + Math.ceil(career.hunger) + '%');
+  if (p.hp < 35) status.push('HP ' + Math.ceil(p.hp));
+  if (career.debt > 0) status.push('未払い $' + career.debt + ' [L]');
+  if (shift?.vehicle && shift.returning && !atDepot())
+    status.push('車庫へ ' + Math.round(dist(position(), shift.depot) / 3) + 'm');
+  if (gangTask) status.push($('gangTaskLine').textContent);
+  if (wanted) status.push('手配 ' + wanted + ' / 出頭 [H]');
+  if (p.car && (matchMedia('(pointer:coarse)').matches || p.car.hp < 30 || p.car.fuel < 15))
+    status.push(
+      $('speed').textContent + '　燃料 ' + $('carFuel').textContent + '　車体 ' + $('carHp').textContent
+    );
+  if (life.street.station) status.push(life.street.station === 1 ? '♫ 波止場 FM' : '♫ 夜勤便 AM');
+  $('streetStatus').textContent = status.filter(Boolean).join('　・　');
+  if (!hudFull) {
+    $('mission').querySelector('strong').textContent = mission?.name || (shift ? '勤務中' : '出勤案内');
+    if (!mission) $('objective').textContent = '';
+    if (!career.id) $('careerLine').textContent = '';
+    if (!shift) $('careerTaskLine').textContent = '';
+  }
 }

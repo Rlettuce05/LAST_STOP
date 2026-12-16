@@ -236,6 +236,7 @@ function walkPeople(list, elapsed, outside) {
       a.fearPoint = null;
     }
     if (a.role === 'clerk') continue;
+    if (a.lookUntil > time) continue;
     if (
       !scene &&
       p.car &&
@@ -248,6 +249,7 @@ function walkPeople(list, elapsed, outside) {
       if (!blocked(q.x, q.y, a.r)) steer(a, q, 105, dt);
       continue;
     }
+    if (routineStep(a, dt)) continue;
     if (a.route) {
       let q = a.route[a.idx];
       if (dist(a, q) < 12) {

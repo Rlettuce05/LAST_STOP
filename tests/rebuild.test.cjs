@@ -1,0 +1,277 @@
+'use strict';
+const { test, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const { resolve } = require('node:path');
+const { pathToFileURL } = require('node:url');
+const { chromium } = require('playwright');
+const url = pathToFileURL(resolve(__dirname, '../last_stop_city.html')).href;
+let browser;
+before(async () => {
+  browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL });
+});
+after(async () => browser?.close());
+async function street(t, { live = false, touch = false } = {}) {
+  const page = await browser.newPage({
+    hasTouch: touch,
+    isMobile: touch,
+    viewport: { width: 1280, height: 720 }
+  });
+  page.setDefaultTimeout(12000);
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  t.after(async () => {
+    await page.close();
+    assert.deepEqual(errors, []);
+  });
+  if (!live) await page.addInitScript(() => (window.requestAnimationFrame = () => 0));
+  await page.goto(url);
+  await page.keyboard.press('Enter');
+  return page;
+}
+test('通常入力で掲示板を読み、休憩して裏路地の放送を見つける', async t => {
+  const page = await street(t, { live: true });
+  const key = k => page.keyboard.press(k);
+  const walk = async (k, axis, target) => {
+    await page.keyboard.down(k);
+    try {
+      await page.waitForFunction(([axis, target]) => cityDebug.player[axis] <= target, [axis, target]);
+    } finally {
+      await page.keyboard.up(k);
+    }
+  };
+  await key('f');
+  await key('x');
+  await key('c');
+  assert.equal(await page.evaluate(() => !!p.car && p.car.lamps != null && p.car.hornAt >= 0), true);
+  await key('f');
+  await walk('w', 'y', 483);
+  await walk('a', 'x', 515);
+  await key('e');
+  await page.getByText(/客船ターミナル開業式/).waitFor();
+  await page.getByRole('button', { name: /ゲーム機を地図/ }).click();
+  await walk('a', 'x', 416);
+  await key('e');
+  assert.equal(await page.evaluate(() => p.seat), 'row-bench');
+  await walk('a', 'x', 305);
+  await walk('w', 'y', 318);
+  await key('e');
+  await page.getByRole('button', { name: '波止場 FM' }).click();
+  assert.deepEqual(
+    await page.evaluate(() => [mode, life.street.station, cash, stats.earned, p.seat, waypoint?.x]),
+    ['play', 1, 250, 0, null, 500]
+  );
+  await key('k');
+  await page.reload();
+  await key('Enter');
+  assert.deepEqual(await page.evaluate(() => life.street.discoveries), [
+    'row-board',
+    'row-bench',
+    'row-radio'
+  ]);
+});
+
+test('通常入力でゲーム機を遊び、三回の操作後に再挑戦できる', async t => {
+  const page = await street(t, { live: true });
+  await page.keyboard.down('w');
+  await page.waitForFunction(() => cityDebug.player.y < 315);
+  await page.keyboard.up('w');
+  await page.keyboard.down('a');
+  await page.waitForFunction(() => cityDebug.player.x < 514);
+  await page.keyboard.up('a');
+  await page.keyboard.press('e');
+  const grab = page.getByRole('button', { name: 'つかむ' });
+  await grab.waitFor();
+  for (let i = 0; i < 3; i++) {
+    await page.waitForFunction(() => Math.abs(cabinet.position - cabinet.goal) < 0.04);
+    await page.keyboard.press('Enter');
+  }
+  const score = await page.evaluate(() => life.street.best);
+  assert.ok(score > 0 && score <= 3);
+  await page.getByRole('button', { name: 'もう一度遊ぶ' }).click();
+  assert.equal(await page.evaluate(() => cabinet.tries), 0);
+  await page.keyboard.press('Escape');
+  assert.deepEqual(await page.evaluate(() => [mode, cabinet, cash, mouse.down]), ['play', null, 250, false]);
+});
+
+test('店内にいても固有住民の会話、休憩、買い物が進み、音への反応が異なる', async t => {
+  const page = await street(t);
+  const result = await page.evaluate(() => {
+    init(42);
+    play();
+    const [mina, so] = people.filter(n => n.routine);
+    enterBuilding(facilities[0]);
+    const poses = new Set(),
+      speech = new Set();
+    for (let i = 0; i < 1600; i++) {
+      update(0.04);
+      for (const n of [mina, so]) {
+        poses.add(n.routine.pose);
+        speech.add(n.speech?.text);
+      }
+    }
+    exitBuilding();
+    return [
+      poses.has('shop'),
+      poses.has('sit'),
+      poses.has('drink'),
+      poses.has('listen'),
+      speech.has('今日もぴったり。'),
+      speech.has('早いのは君の配達。'),
+      mina.id !== so.id
+    ];
+  });
+  assert.deepEqual(result, Array(7).fill(true));
+});
+
+test('缶かごの衝突と減速、飲み物の精算、路地の状態を復元する', async t => {
+  const page = await street(t);
+  const result = await page.evaluate(() => {
+    const find = kind => life.street.objects.find(o => o.kind === kind);
+    const bin = find('bin'),
+      old = bin.x;
+    p.x = bin.x + 21;
+    p.y = bin.y;
+    interact();
+    let nearestWall = old,
+      nearestPlayer = Infinity,
+      rebounded = false;
+    for (let j = 0; j < 85; j++) {
+      update(0.04);
+      nearestWall = Math.min(nearestWall, bin.x);
+      nearestPlayer = Math.min(nearestPlayer, dist(bin, p));
+      if (bin.vx > 0) rebounded = true;
+    }
+    const stopped =
+      nearestWall < old && rebounded && nearestPlayer >= p.r + 9 && bin.vx === 0 && !blocked(bin.x, bin.y, 9);
+    const vending = find('drink');
+    p.x = vending.x;
+    p.y = vending.y;
+    career.hunger = 60;
+    interact();
+    const before = cash;
+    $('lifeBody').querySelector('button').click();
+    saveGame();
+    init(444);
+    loadGame();
+    return [stopped, bin.x === find('bin').x, before - cash, career.hunger];
+  });
+  assert.deepEqual(result, [true, true, 4, 66]);
+});
+
+test('旧形式11の保存位置・住民関係・所持金・乱数を保って街区を追加する', async t => {
+  const page = await street(t);
+  assert.deepEqual(
+    await page.evaluate(() => {
+      init(7);
+      play();
+      const r = life.residents['street-1'];
+      r.met = 2;
+      r.name = '知人';
+      r.friend = 11;
+      const raw = JSON.parse(snapshotWorld());
+      delete raw.life.street;
+      for (const n of raw.people) delete n.routine;
+      raw.time = 123;
+      raw.p.x = 955;
+      raw.cash = 298;
+      localStorage.setItem(SAVE_KEY, JSON.stringify(raw));
+      const ok = loadGame();
+      const restored = life.residents['street-1'];
+      return [
+        ok,
+        restored.name,
+        restored.friend,
+        p.x,
+        cash,
+        time,
+        rngState === raw.rngState,
+        life.street.objects.length,
+        people.filter(a => a.routine).length
+      ];
+    }),
+    [true, '知人', 11, 955, 298, 123, true, 6, 2]
+  );
+});
+
+test('無許可の乗車は取り消せる。許可車では確認せず、重量と路面が挙動に反映される', async t => {
+  const page = await street(t);
+  let dialogs = 0;
+  page.on('dialog', async d => {
+    dialogs++;
+    await d.dismiss();
+  });
+  const state = await page.evaluate(() => {
+    const other = cars.find(v => !v.driver && !v.owned);
+    p.x = other.x;
+    p.y = other.y;
+    enterExit();
+    const declined = !wanted && !p.car && !stats.stolen;
+    const speed = (kind, hp, park) => {
+      init(42);
+      play();
+      enterExit();
+      const v = p.car;
+      Object.assign(v, { kind, hp, x: park ? 1500 : 1150, y: park ? 230 : 600, dir: 0, travelDir: 0 });
+      keys.add('w');
+      for (let i = 0; i < 14; i++) carUpdate(v, 0.02);
+      keys.clear();
+      return v.speed;
+    };
+    const base = speed('sedan', 100, false);
+    return [
+      declined,
+      base > speed('バス', 100, false),
+      base > speed('sedan', 30, false),
+      base > speed('sedan', 100, true)
+    ];
+  });
+  assert.deepEqual(state, [true, true, true, true]);
+  assert.equal(dialogs, 1);
+});
+
+test('省表示と常時表示の切替、危険・勤務の自動表示、遠方の事件の通知抑制', async t => {
+  const page = await street(t, { touch: true });
+  for (const [width, height] of [
+    [320, 568],
+    [568, 320],
+    [844, 390],
+    [1280, 720]
+  ]) {
+    await page.setViewportSize({ width, height });
+    const values = await page.evaluate(() => {
+      init(42);
+      play();
+      resize();
+      spawnCityEvent('cargo', 19);
+      updateUI();
+      const visible = id => !!$(id).getClientRects().length;
+      const quiet =
+        !visible('cityEvents') &&
+        !visible('mission') &&
+        !visible('speedometer') &&
+        !notice.some(n => n.s.includes('落とし物'));
+      const hud = $('hudToggle').getBoundingClientRect();
+      const usable = document.elementFromPoint(hud.x + 4, hud.y + 4) === $('hudToggle');
+      career.id = 'retail';
+      career.site = 0;
+      career.next = careerNow() + 5;
+      career.hunger = 10;
+      p.hp = 23;
+      updateUI();
+      return [
+        quiet,
+        usable,
+        visible('clock'),
+        visible('mini'),
+        visible('mission'),
+        visible('streetStatus'),
+        $('streetStatus').textContent.includes('HP 23')
+      ];
+    });
+    assert.deepEqual(values, Array(7).fill(true), width + 'x' + height);
+  }
+  await page.keyboard.press('v');
+  await page.reload();
+  await page.keyboard.press('Enter');
+  assert.equal(await page.locator('#cityEvents').isVisible(), true);
+});

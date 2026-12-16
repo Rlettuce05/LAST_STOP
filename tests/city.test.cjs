@@ -125,6 +125,8 @@ for (const touch of [false, true]) {
     (touch ? 'タッチ端末' : 'PC') + 'で左HUDを通して操作でき、最新の事件とメニューボタンが見える',
     async t => {
       const page = await openCity(t, touch);
+      // The full HUD is still available. Verify every original control in that mode.
+      await page.keyboard.press('v');
       await page.evaluate(() => {
         spawnCityEvent('cargo', 3);
         spawnCityEvent('aid', 2);
@@ -228,6 +230,7 @@ test('勤務タスクの優先、退勤精算、保存と再開での勤務履�
 
 test('合法の回収許可は指定車両だけに適用される', async t => {
   const page = await openCity(t);
+  page.once('dialog',dialog=>dialog.accept());
   assert.deepEqual(
     await page.evaluate(() => {
       missionIndex = 1;

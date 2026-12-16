@@ -319,6 +319,9 @@ function enterExit() {
   let v = nearCar();
   if (!v) return;
   const theft = !canDrive(v) && !v.stolen;
+  if (theft && !confirm('この車の使用許可はありません。乗ると犯罪になります。続けますか？')) return;
+  p.seat = null;
+  v.travelDir = v.dir;
   if (v.driver === 'npc' && theft) {
     let a = actor(v.x + Math.cos(v.dir + Math.PI / 2) * 30, v.y + Math.sin(v.dir + Math.PI / 2) * 30);
     if (!blocked(a.x, a.y, a.r)) {
@@ -366,6 +369,19 @@ function refuelVehicle(v) {
   return true;
 }
 
+function groundAt(q) {
+  if (parks.some(b => q.x > b.x && q.y > b.y && q.x < b.x + b.w && q.y < b.y + b.h)) return 'grass';
+  const x = q.x % S,
+    y = q.y % S;
+  return x >= 80 && x <= 520 && y >= 80 && y <= 520 ? 'paving' : 'road';
+}
+const handling = {
+  バス: [185, 2.05, 236],
+  配送車: [220, 2.42, 274],
+  救急車: [285, 2.89, 328],
+  タクシー: [310, 3.21, 338],
+  sedan: [300, 3.08, 350]
+};
 function carUpdate(v, dt) {
   if (v.dead) return;
   let player = v === p.car;
@@ -400,14 +416,33 @@ function carUpdate(v, dt) {
       back = v.fuel > 0 && (keys.has('s') || keys.has('arrowdown')),
       turn =
         (keys.has('d') || keys.has('arrowright') ? 1 : 0) - (keys.has('a') || keys.has('arrowleft') ? 1 : 0);
-    if (gas) v.speed += 300 * dt;
-    if (back) v.speed -= v.speed > 0 ? 440 * dt : 175 * dt;
-    v.speed *= Math.pow(keys.has('space') ? 0.009 : gas || back ? 0.85 : 0.24, dt);
-    v.speed = clamp(v.speed, -100, keys.has('shift') ? 55 : 350);
-    const grip = clamp(1.15 - Math.abs(v.speed) / 700, 0.62, 1);
+    const [power, steering, limit] = handling[v.kind] || handling.sedan;
+    const condition = 0.62 + 0.38 * clamp(v.hp / 100, 0, 1);
+    const surface = groundAt(v),
+      traction = surface === 'grass' ? 0.56 : surface === 'paving' ? 0.86 : 1;
+    const brake = keys.has('space');
+    if (gas && !brake) v.speed += power * condition * traction * dt;
+    if (back && !brake)
+      v.speed -= v.speed > 0 ? Math.min(v.speed, 460 * dt * traction) : power * 0.56 * dt * traction;
+    v.speed *= Math.pow(brake ? 0.012 : gas || back ? 0.85 : 0.24, dt);
+    if (brake && Math.abs(v.speed) < 4) v.speed = 0;
+    const max = keys.has('shift') ? 55 : limit * condition * traction;
+    if (v.speed > max) v.speed = Math.max(max, v.speed - dt * 340);
+    v.speed = Math.max(-100, v.speed);
+    const grip = clamp(1.15 - Math.abs(v.speed) / 700, 0.62, 1) * Math.sqrt(traction);
     v.steer = (v.steer || 0) + (turn - (v.steer || 0)) * Math.min(1, dt * 11);
-    v.dir += v.steer * 3.1 * dt * clamp(Math.abs(v.speed) / 52, 0, 1) * grip * Math.sign(v.speed);
-    v.braking = keys.has('space') || (back && v.speed > 0);
+    v.slip = brake && Math.abs(v.speed) > 44 && Math.abs(v.steer) > 0.28;
+    v.dir +=
+      v.steer *
+      steering *
+      dt *
+      clamp(Math.abs(v.speed) / 52, 0, 1) *
+      grip *
+      Math.sign(v.speed) *
+      (v.slip ? 1.72 : 1);
+    v.travelDir ??= v.dir;
+    v.travelDir += wrap(v.dir - v.travelDir) * (1 - Math.exp(-(v.slip ? 3.1 : 18) * traction * dt));
+    v.braking = brake || (back && v.speed > 0);
     if (!v.fuel && !v.warned) {
       v.warned = true;
       feed('ガス欠 / [L] 車両・ロードサービス', true);
@@ -433,8 +468,9 @@ function carUpdate(v, dt) {
     if (Math.abs(v.speed) < 1) v.speed = 0;
   }
   if (Math.abs(v.speed) < 0.1) return;
-  let vx = Math.cos(v.dir) * v.speed * dt,
-    vy = Math.sin(v.dir) * v.speed * dt;
+  const heading = player ? v.travelDir : v.dir;
+  let vx = Math.cos(heading) * v.speed * dt,
+    vy = Math.sin(heading) * v.speed * dt;
   let old = Math.abs(v.speed),
     nx = v.x + vx,
     ny = v.y + vy;
@@ -539,7 +575,7 @@ function finishService(v) {
       job.due = time + 2;
       return;
     }
-    Object.assign(v, q, { dir: 0 });
+    Object.assign(v, q, { dir: 0, travelDir: 0, steer: 0 });
     if (job.kind === 'depot') v.stored = true;
     else {
       waypoint = { ...q };

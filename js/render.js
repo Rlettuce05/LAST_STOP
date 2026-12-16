@@ -158,6 +158,7 @@ function bakeCity() {
     r(t.x, t.y, 5, 17, '#29383b');
     circ(t.x + 2, t.y, 6, '#d9d2a8', cg);
   }
+  bakeTideRow(cg);
   seed = 353;
   for (let i = 0; i < 12000; i++) {
     let x = sr() * WW,
@@ -176,7 +177,14 @@ function marker(q, color, label) {
   g.beginPath();
   g.arc(q.x, q.y, 14 * pulse, 0, TAU);
   g.stroke();
-  if (label) txt(label, q.x, q.y - 25, color, 10, 'center', 800);
+  if (label) {
+    g.save();
+    g.shadowBlur = 4;
+    g.shadowColor = '#111';
+    g.shadowOffsetY = 1;
+    txt(label, q.x, q.y - 23, color, 11, 'center', 800);
+    g.restore();
+  }
 }
 
 function drawInterior() {
@@ -220,6 +228,7 @@ function drawCar(v) {
   g.save();
   g.translate(v.x, v.y);
   g.rotate(v.dir);
+  drawLamps(v);
   rect(-24, -12, 53, 28, '#182b2b60');
   for (let x of [-16, 13]) for (let y of [-14, 10]) rect(x, y, 10, 5, '#18272b');
   let c = v.dead ? '#414c4b' : v.color;
@@ -282,14 +291,16 @@ function drawActor(a, player = false) {
     g.restore();
     return;
   }
-  let step = Math.sin(a.step * 0.13) * 3;
+  const seated = player ? a.seat : a.routine?.pose === 'sit' && !a.panic;
+  let step = seated || (player && !a.moving) ? 0 : Math.sin(a.step * 0.13) * (player && a.running ? 5 : 3);
   circ(3, 4, 13, '#1c30304f');
-  rect(-9 + step, -6, 10, 5, '#374745');
-  rect(-9 - step, 1, 10, 5, '#374745');
+  rect((seated ? 6 : -9) + step, -6, 10, 5, '#374745');
+  rect((seated ? 6 : -9) - step, 1, 10, 5, '#374745');
   circ(0, 0, 10, c);
   rect(-4, -10, 13, 5, c);
   rect(-4, 5, 13, 5, c);
   circ(4, 0, 5.5, player ? '#d0b19a' : '#c3a58b');
+  drawLocalOutfit(a);
   if (a.role === 'cop' || a.cityKind === 'fighter' || a.cityKind === 'officer' || a.cityKind === 'patrol') {
     rect(1, -6, 7, 12, '#293f57');
     rect(7, -4, 12, 4, '#29353a');
@@ -449,6 +460,7 @@ function renderWorld() {
   if (scene) drawInterior();
   else {
     g.drawImage(cityLayer, 0, 0);
+    drawStreet();
     for (const block of blocks) {
       const profile = districts[block.i],
         i = block.j * 5 + block.i;
@@ -468,7 +480,7 @@ function renderWorld() {
       marker(
         b.door,
         b.type === 'job' ? '#f2cf79' : '#b9dfb4',
-        b.type === 'garage' ? 'GARAGE / FUEL [E]' : b.code
+        b.type === 'garage' ? 'GARAGE / FUEL [E]' : hudFull ? b.code : ''
       );
     if (mission) marker(mission.target, '#ffd37a', 'OBJECTIVE');
     if (waypoint) marker(waypoint, '#d5a8e8', 'WAYPOINT');
@@ -494,6 +506,7 @@ function renderWorld() {
     )
       drawActor(a);
   if (!p.car) drawActor(p, true);
+  if (!scene) drawStreetVoices();
   for (let q of bullets) line(q.px, q.py, q.x, q.y, '#f6db9d', 1.8);
   for (let f of fx) {
     g.globalAlpha = clamp(f.life / f.max, 0, 1);
@@ -572,6 +585,7 @@ function cityMap(ctx, w, h, large) {
     ctx.strokeRect(b.x * sx, b.y * sy, b.w * sx, b.h * sy);
   }
   for (let e of cityEvents) {
+    if (!large && !hudFull && dist(position(), eventPosition(e)) > 340) continue;
     let q = eventPosition(e),
       x = q.x * sx,
       y = q.y * sy,

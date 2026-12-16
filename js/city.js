@@ -1,8 +1,8 @@
 'use strict';
 
-const onInit = [initWorld, cityInit, careerInit, lifeInit, empInit, progress, districtInit];
+const onInit = [initWorld, cityInit, careerInit, lifeInit, empInit, progress, districtInit, initStreet];
 
-const onLoad = [restoreWorld, empLoad, restoreProgress, districtInit];
+const onLoad = [restoreWorld, empLoad, restoreProgress, districtInit, initStreet];
 
 const onUpdate = [
   tickImpact,
@@ -15,16 +15,17 @@ const onUpdate = [
   trafficTick,
   pedestrianTick,
   updateWorld,
+  streetTick,
   visitDistrict
 ];
 
 const onRender = [renderWorld, renderImpact];
 
-const onKey = [handleEnterpriseKey, handleLifeKey, handleGameKey];
+const onKey = [streetKey, handleEnterpriseKey, handleLifeKey, handleGameKey];
 
 const onActionNear = [careerOptions, worldOptions];
 
-const onInteract = [handleLifeAction, handleWorldAction];
+const onInteract = [streetAction, handleLifeAction, handleWorldAction];
 
 const onCareerHire = [recordHire, syncOwnerStaff];
 
@@ -73,6 +74,7 @@ function advancePassive(seconds) {
     tickEventQueue();
     trafficTick(dt);
     pedestrianTick(dt);
+    streetTick(dt);
     if (mode === 'dead') break;
   }
 }
@@ -115,6 +117,8 @@ function frame(t) {
   last = t;
   if (mode === 'play') update(dt);
   else if (mode === 'jail') jailTick(dt);
+  if (cabinet) tickCabinet();
+  updateSound();
   render(dt);
   requestAnimationFrame(frame);
 }

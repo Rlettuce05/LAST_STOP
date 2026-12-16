@@ -1,6 +1,6 @@
 'use strict';
 
-const BUILD_VERSION = '0.11',
+const BUILD_VERSION = 'REBUILD 01',
   FUEL_DISTANCE = 520,
   SHIFT_NOTICE = 60,
   SHIFT_LATE = 90,
@@ -15,7 +15,7 @@ const $ = id => document.getElementById(id),
   map = $('map'),
   mapg = map.getContext('2d');
 
-document.title = 'v' + BUILD_VERSION + ' | LAST STOP — HARBOR CITY';
+document.title = BUILD_VERSION + ' | LAST STOP — HARBOR CITY';
 
 $('buildVersion').textContent = 'HARBOR CITY / ' + BUILD_VERSION;
 
@@ -130,9 +130,10 @@ function generateCity() {
         continue;
       }
       for (let k = 0; k < 2; k++) {
-        let bx = x + 120 + k * 190,
+        const passage = i === 0 && j === 0;
+        let bx = x + 120 + k * 190 + (passage && k === 1 ? 16 : 0),
           by = y + 130,
-          w = 170,
+          w = passage ? 154 : 170,
           h = 325;
         let d = facilityData[`${i},${j},${k}`],
           a = {
@@ -408,6 +409,8 @@ const interiors = new Map();
 
 function enterBuilding(b) {
   if (p.car) return;
+  p.seat = null;
+  streetSound('bell', b.door);
   scene = interiors.get(b) || interior(b);
   interiors.set(b, scene);
   p.x = 400;
@@ -613,6 +616,7 @@ function findPath(a, b) {
 
 function death() {
   if (mode !== 'play') return;
+  p.seat = null;
   mode = 'dead';
   keys.clear();
   mouse.down = false;
@@ -685,15 +689,27 @@ function updateWorld(dt) {
         (keys.has('d') || keys.has('arrowright') ? 1 : 0) - (keys.has('a') || keys.has('arrowleft') ? 1 : 0),
       dy = (keys.has('s') || keys.has('arrowdown') ? 1 : 0) - (keys.has('w') || keys.has('arrowup') ? 1 : 0),
       d = Math.hypot(dx, dy);
+    p.moving = false;
     if (d) {
+      p.seat = null;
       let s = (keys.has('shift') ? 230 : 150) * (career.hunger < 15 ? 0.63 : career.hunger < 35 ? 0.82 : 1);
+      const oldX = p.x,
+        oldY = p.y,
+        step = p.step;
       move(p, (dx / d) * s * dt, (dy / d) * s * dt);
-      p.step += s * dt;
-      if (!mouse.active) p.dir = Math.atan2(dy, dx);
+      p.step += Math.hypot(p.x - oldX, p.y - oldY);
+      p.moving = p.step > step;
+      p.running = keys.has('shift');
+      const stride = p.running ? 39 : 33;
+      if (Math.floor(step / stride) !== Math.floor(p.step / stride)) streetSound('step', p);
+      if (!mouse.active) p.dir += wrap(Math.atan2(dy, dx) - p.dir) * (1 - Math.exp(-19 * dt));
     }
     if (mouse.active)
       p.dir = Math.atan2(cam.y + (mouse.y - Vh / 2) / zoom - p.y, cam.x + (mouse.x - Vw / 2) / zoom - p.x);
-    if (mouse.down || keys.has('fire')) attack();
+    if (mouse.down || keys.has('fire')) {
+      p.seat = null;
+      attack();
+    }
   }
   let list = worldPeople();
   for (let b of bullets) {

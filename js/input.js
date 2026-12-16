@@ -33,7 +33,7 @@ function worldOptions() {
         label: mission.stage === 'pickup' ? '荷物を回収' : '荷物を届ける'
       });
   }
-  opts.push(...cityOptions(), ...gangOptions());
+  opts.push(...cityOptions(), ...gangOptions(), ...streetOptions());
   return opts;
 }
 
@@ -64,6 +64,10 @@ function performAction(action) {
 
 function interact() {
   if (mode !== 'play') return;
+  if (p.seat) {
+    p.seat = null;
+    return;
+  }
   if (atDepot()) {
     careerEnd('返却完了', false, true);
     return;

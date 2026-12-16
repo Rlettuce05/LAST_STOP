@@ -127,6 +127,7 @@ function tickDistrictRecovery() {
 
 function closeLife() {
   if (mode !== 'life') return;
+  cabinet = null;
   mode = 'play';
   $('lifeOverlay').classList.add('hidden');
   keys.clear();
@@ -168,6 +169,7 @@ function renderLife(tab, target) {
     body.append(e);
   };
   let d = life.districts[blockId(position())];
+  if (tab === 'street') return streetPanel(target, add, button);
   if (tab === 'select') {
     for (const a of target)
       button(a.label, () => {
@@ -223,6 +225,7 @@ function renderLife(tab, target) {
       return;
     }
     add(r.name + ' / ' + r.job + ' / 関係 ' + r.friend);
+    localChat(a, add, button);
     for (let m of r.memories) add('D' + m.day + '：' + m.text, 'muted');
     button('挨拶・近況を話す', () => {
       if (time - (r.lastTalk ?? -100) < 30) {

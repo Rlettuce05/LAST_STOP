@@ -171,6 +171,7 @@ function restoreSnapshot(data) {
     interiors.set(room.b, room);
   }
   scene = interiors.get(facilities[data.room]) || null;
+  initStreet(true);
   navCache = new WeakMap();
 }
 

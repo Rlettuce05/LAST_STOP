@@ -81,10 +81,10 @@ function cityOutdoorFree(x, y, r = 15) {
   );
 }
 
-function cityLog(s, bad = false) {
+function cityLog(s, bad = false, broadcast = true) {
   eventLog.unshift({ s, t: time });
   eventLog = eventLog.slice(0, 6);
-  feed(s, bad);
+  if (broadcast || hudFull) feed(s, bad);
 }
 
 function nextEventType() {
@@ -176,7 +176,7 @@ function spawnCityEvent(type = nextEventType(), blockIndex = null) {
     }
     e.reward = 180;
     e.warmup = 18;
-    cityLog(t.name + '：' + gangs[e.attacker].short + ' vs ' + gangs[e.defender].short, true);
+    cityLog(t.name + '：' + gangs[e.attacker].short + ' vs ' + gangs[e.defender].short, true, false);
   } else if (type === 'robbery') {
     e.victim = cityActor(q(-25), -1, 'victim', e);
     e.thief = cityActor(q(45), -1, 'thief', e);
@@ -184,7 +184,7 @@ function spawnCityEvent(type = nextEventType(), blockIndex = null) {
     e.thief.idx = 1;
     e.stage = 'chase';
     e.reward = 100;
-    cityLog('ひったくり発生：被害者を助けられます');
+    cityLog('ひったくり発生：被害者を助けられます', false, false);
   } else if (type === 'breakdown') {
     e.vehicle = stranded;
     if (!e.vehicle) {
@@ -197,17 +197,17 @@ function spawnCityEvent(type = nextEventType(), blockIndex = null) {
     e.vehicle.eventLocked = true;
     e.victim = cityActor(q(-18), -1, 'victim', e);
     e.reward = 75;
-    cityLog('故障車：立ち往生している運転手がいます');
+    cityLog('故障車：立ち往生している運転手がいます', false, false);
   } else if (type === 'aid') {
     e.victim = cityActor(q(0), -1, 'injured', e);
     e.victim.hp = 18;
     e.reward = 90;
-    cityLog('救護要請：負傷者がいます');
+    cityLog('救護要請：負傷者がいます', false, false);
   } else {
     e.victim = cityActor(q(165), -1, 'victim', e);
     e.stage = 'pickup';
     e.reward = 65;
-    cityLog('落とし物：持ち主に届けられます');
+    cityLog('落とし物：持ち主に届けられます', false, false);
   }
   return e;
 }
@@ -248,7 +248,7 @@ function finishCityEvent(e, success, reason, winner = null) {
     stats.earned += paid;
     cityLog(reason + ' / +$' + paid);
     tone('pickup');
-  } else cityLog(reason, !success);
+  } else cityLog(reason, !success, dist(position(), e) < 260 || e.block === blockId(position()));
   for (let a of e.actors) {
     a.onBoard = false;
     a.retireAt = time + (a.dead ? 16 : 5);
