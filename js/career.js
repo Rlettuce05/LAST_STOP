@@ -457,6 +457,7 @@ function careerNextTask() {
   let c = careerDef(),
     b = careerSite(),
     s = shift;
+  s.rider = null;
   let pts = careerRoadPoints(b);
   let pos = scene ? scene.b.door : p;
   let near = pts.filter(q => dist(q, pos) > 110 && dist(q, pos) < 850);
@@ -536,12 +537,13 @@ function careerTaskDone() {
     const d = life.districts[blockId(careerSite().door)];
     if (s.taskIndex === 0) {
       d.stock = Math.max(0, d.stock - 18);
-      s.queue = Math.max(0, s.queue - 2);
+      if (scene?.b === careerSite()) serveCustomers(s, 2);
+      else s.queue = Math.max(0, s.queue - 2);
       s.needClean++;
     }
     if (s.taskIndex === 1) d.stock = Math.min(100, d.stock + 45);
     if (s.taskIndex === 2) s.needClean = 0;
-    s.queue += Math.floor(rand(1, 3));
+    s.queue = Math.min(10, s.queue + Math.floor(rand(1, 3)));
     if (s.queue > 6 || s.needClean >= 4 || d.stock < 1) {
       s.delays = (s.delays || 0) + 1;
       feed('混雑・欠品で評価低下 / Jで優先業務を変更', true);
@@ -835,6 +837,7 @@ function tickCareerCore(dt) {
         careerTaskDone();
       } else if (s.stage === 0) {
         if (s.passenger) {
+          if (c.id === 'taxi') passengerBoard(s);
           people = people.filter(a => a !== s.passenger);
           s.passenger = null;
         }
@@ -886,6 +889,7 @@ function tickShiftReminder() {
 function careerTick(dt) {
   tickDistrictRecovery();
   tickCareerCore(dt);
+  passengerTick();
   empTick();
   tickHousing();
   tickShiftReminder();
@@ -945,13 +949,17 @@ function startWorkChallenge(c, s) {
   if (c.id === 'retail') {
     task.title += ' / 待ち ' + s.queue + '人 ・ 在庫 ' + life.districts[blockId(careerSite().door)].stock;
     if (index === 0) {
+      const order = scene?.people.find(n => n.customer && !n.dead && !n.leaving && !n.lineIndex)?.order || [
+        '商品',
+        '商品'
+      ];
       let prices = [3, 5, 7, 9],
         a = choose(prices),
         b = choose(prices),
         sum = a + b;
       let options = [sum - 2, sum, sum + 3].sort(() => randomUnit() - 0.5);
       select(
-        '会計：商品 $' + a + ' と $' + b + '。正しい合計を選ぶ。',
+        '会計　' + order[0] + ' $' + a + ' と ' + order[1] + ' $' + b + '。正しい合計を選ぶ。',
         options.map(x => '$' + x),
         options.indexOf(sum)
       );
@@ -1196,6 +1204,7 @@ function shiftChoices(btn) {
 }
 
 function recordDismissal() {
+  messageFrom('前の職場', '研修の枠を取っておいたよ。相談の一覧から申し込める。');
   stats.dismissals = (stats.dismissals || 0) + 1;
   offer(
     'training',

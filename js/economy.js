@@ -125,6 +125,7 @@ function empBuy(i) {
   if (r) {
     let sale = empPrice(i);
     r.sites = r.sites.filter(x => x !== i);
+    if (scene?.b === b) frontDesk();
     r.capital += sale;
   }
   emp.assets.push({
@@ -232,6 +233,7 @@ function empForecast(a) {
 
 function empDaily(day) {
   for (let r of emp.rivals) {
+    rivalInvestment(r);
     r.capital += r.sites.reduce(
       (n, i) =>
         n +
@@ -244,10 +246,11 @@ function empDaily(day) {
     );
     let target = empSites()
       .filter(o => !empAt(o.i) && !empRival(o.i))
-      .sort((a, b) => life.districts[blockId(b.b.door)].trade - life.districts[blockId(a.b.door)].trade)[0];
+      .sort((a, b) => rivalInterest(r, b) - rivalInterest(r, a))[0];
     if (target && day % 3 === 0 && r.capital >= enterpriseTypes[target.b.type].price && r.sites.length < 2) {
       r.capital -= enterpriseTypes[target.b.type].price;
       r.sites.push(target.i);
+      if (scene?.b === target.b) frontDesk();
       empLog(r.name + ' が ' + target.b.name + ' を買収');
     }
   }
@@ -456,6 +459,7 @@ function empRender() {
     btn(
       '解雇 1人',
       () => {
+        if (!confirm('従業員を1人解雇しますか？')) return;
         a.staff--;
         syncStaff(a.i);
       },
@@ -500,7 +504,8 @@ function empRender() {
       careerAt(b) && (wanted > 0 || cash < empPrice(i))
     );
   }
-  for (let r of emp.rivals) text(r.name + ' / 資本 $' + r.capital + ' / ' + r.sites.length + '施設');
+  for (let r of emp.rivals)
+    text(r.name + ' / ' + tradingStyle(r).label + ' / 資本 $' + r.capital + ' / ' + r.sites.length + '施設');
   head('金融');
   text('融資は日次利息2%、残高の12%（最低$45）を自動返済。3回の遅延で資産が差し押さえられます。');
   let bank = facilities.find(b => b.type === 'bank'),

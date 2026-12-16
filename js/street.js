@@ -52,6 +52,7 @@ function initStreet(restoring = false) {
     if (!st.objects.some(o => o.id === id)) st.objects.push({ id, kind, x, y, label });
   }
   initPlaces();
+  initNeighbors();
   for (const profile of locals) {
     const a = people.find(n => n.residentId === profile.id);
     if (!a) continue;
@@ -253,6 +254,7 @@ function streetAction(action) {
     p.moving = false;
     keys.clear();
     mouse.down = false;
+    together('rest', 'ベンチで休憩した', 'ここ、風が通っていいね。');
     feed('腰を下ろした。移動か [E] で立つ');
   } else if (o.kind === 'bin') pushBasket(o, p, 205);
   else openLife('street', o);
@@ -380,6 +382,21 @@ function streetPanel(o, add, button) {
       status.textContent = (hit ? 'つかんだ！' : '海に落ちた…') + '　成功 ' + game.score + ' / ' + game.tries;
       tone(hit ? 'pickup' : 'hit');
       if (game.tries === 3) {
+        const ally = together(
+          'arcade',
+          'ゲーム機で遊んだ',
+          game.score > 1 ? '次は負けないよ！' : 'もう一回やろうか。'
+        );
+        if (ally) {
+          const rival = (ally.id + dayNow()) % 4;
+          status.textContent +=
+            ' ／ ' +
+            life.residents[ally.residentId].name +
+            ' は ' +
+            rival +
+            '個 ' +
+            (game.score > rival ? '勝ち！' : game.score === rival ? '引き分け' : 'もう一勝負？');
+        }
         life.street.best = Math.max(life.street.best || 0, game.score);
         catchButton.textContent = 'もう一度遊ぶ';
       }

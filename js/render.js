@@ -211,7 +211,14 @@ function drawInterior() {
       if (type === 'shelf' || type === 'cooler' || type === 'rack') {
         for (let yy = y + 8; yy < y + h - 7; yy += 24)
           for (let xx = x + 7; xx < x + w - 10; xx += 13)
-            rect(xx, yy, 9, 16, ['#c9ab71', '#a57565', '#c1c4a4', '#71958d'][Math.floor((xx + yy) / 13) % 4]);
+            if (type !== 'shelf' || ((yy - y) / h) * 100 < life.districts[blockId(scene.b.door)].stock)
+              rect(
+                xx,
+                yy,
+                9,
+                16,
+                ['#c9ab71', '#a57565', '#c1c4a4', '#71958d'][Math.floor((xx + yy) / 13) % 4]
+              );
       }
       if (type === 'counter') {
         rect(x + w - 39, y + 7, 27, 23, '#354d4e');
@@ -222,6 +229,7 @@ function drawInterior() {
     outline(x, y, w, h, '#334744', 1);
   }
   for (let a of scene.actions) marker(a, a.kind === 'rob' || a.kind === 'steal' ? '#b96c5d' : '#437a62', '');
+  drawFloor();
   marker(scene.exit, '#e3be70', 'EXIT');
 }
 
@@ -254,6 +262,16 @@ function drawCar(v) {
     rect(-3, -11, 6, 22, '#2c414e');
     rect(-3, -10, 6, 7, Math.floor(time * 8) % 2 ? '#ed7770' : '#7e514d');
     rect(-3, 3, 6, 7, Math.floor(time * 8) % 2 ? '#526d87' : '#7fbaff');
+  }
+  if (v.club === 0) {
+    rect(-23, -5, 46, 3, '#ffda85');
+    rect(-23, 2, 46, 3, '#ffda85');
+  } else if (v.club === 1) {
+    rect(-6, -8, 12, 16, '#4c375d');
+    txt('V', 0, 4, '#e6d1fc', 11, 'center', 800);
+  } else if (v.club === 2) {
+    rect(-23, -10, 23, 20, '#36555b');
+    for (let i = 0; i < 3; i++) rect(-21 + 6 * i, -8, 4, 16, '#b59966');
   }
   if (v.owned && !v.driver) {
     circ(0, 0, 3, '#d1edaa');
@@ -559,7 +577,7 @@ function renderWorld() {
     )
       drawActor(a);
   if (!p.car) drawActor(p, true);
-  if (!scene) drawStreetVoices();
+  drawStreetVoices();
   for (let q of bullets) line(q.px, q.py, q.x, q.y, '#f6db9d', 1.8);
   if (!preferences.light)
     for (let f of fx) {
@@ -588,6 +606,7 @@ function renderWorld() {
 }
 
 function gangDraw() {
+  drawClubLife();
   for (let f = 0; f < 3; f++) marker(gangHQ[f], gangs[f].color, gangs[f].short + ' HQ');
   if (gangTask) marker(gangTask.target, '#f4d38e', '◆ ' + gangTask.name);
 }
@@ -682,6 +701,7 @@ function careerMap(ctx, w, h, large) {
 function drawBusinesses() {
   for (let a of emp.assets) {
     let b = facilities[a.i];
+    shopFront(b, a);
     rect(b.x + 8, b.y + 8, b.w - 16, 20, '#2d695c');
     txt(
       'YOUR ' + (emp.network ? 'GROUP' : 'BUSINESS') + ' · ' + a.staff + ' STAFF',
@@ -696,6 +716,7 @@ function drawBusinesses() {
   for (let r of emp.rivals)
     for (let i of r.sites) {
       let b = facilities[i];
+      shopFront(b, null, tradingStyle(r));
       rect(b.x + 8, b.y + 8, b.w - 16, 18, r.color);
       txt(r.name, b.x + b.w / 2, b.y + 21, '#1b2930', 10, 'center', 800);
     }

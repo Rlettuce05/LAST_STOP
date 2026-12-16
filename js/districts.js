@@ -142,6 +142,7 @@ function resolveOffer(o, accept) {
     empRemove(a);
     cash = balance + amount;
     buyer.sites.push(a.i);
+    if(scene?.b===facilities[a.i])frontDesk();
     buyer.capital -= amount;
     result = buyer.name + ' に譲渡 +$' + amount;
   } else if (o.kind === 'friend' && r && !r.dead) {

@@ -227,6 +227,8 @@ function updateBaseHUD() {
           : canDrive(v)
           ? v.owned
             ? '自分の車に乗る'
+            : v.club != null
+            ? v.kind + ' に乗る'
             : '貸与車に乗る'
           : '無許可で乗る（窃盗）')
       : ''
@@ -490,7 +492,9 @@ function updateStreetHud() {
   $('hudToggle').setAttribute('aria-pressed', String(hudFull));
   $('soundToggle').textContent = soundEnabled ? '音あり [U]' : '消音 [U]';
   $('soundToggle').setAttribute('aria-pressed', String(soundEnabled));
-  if (p.seat) setPrompt('[E] 立ち上がる');
+  if (shift?.rider && shift.stage === 1 && p.car === shift.vehicle && !shift.returning)
+    setPrompt('[T] 乗客と話す　[F] 降車');
+  else if (p.seat) setPrompt('[E] 立ち上がる');
   else if (p.car && !atDepot() && !garageFuelTarget()) setPrompt('[F] 降車　[C] ホーン　[X] ライト');
   if (!scene) {
     const i = blockId(p),

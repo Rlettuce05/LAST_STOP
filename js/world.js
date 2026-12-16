@@ -1,6 +1,6 @@
 'use strict';
 
-const BUILD_VERSION = 'REBUILD 04',
+const BUILD_VERSION = 'REBUILD 05',
   FUEL_DISTANCE = 520,
   SHIFT_NOTICE = 60,
   SHIFT_LATE = 90,
@@ -423,6 +423,7 @@ function enterBuilding(b) {
   resize();
   feed(b.name + ' に入った');
   placeStaff(b);
+  frontDesk();
 }
 
 function exitBuilding() {

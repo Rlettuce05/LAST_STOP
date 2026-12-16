@@ -287,6 +287,7 @@ function trafficTick(dt) {
 function canDrive(v) {
   return (
     v.owned ||
+    (member >= 0 && member === v.club && gangLevel(member) >= 1) ||
     v.owner === 'player' ||
     (v.permit === 'shift' && v === shift?.vehicle) ||
     (v.permit === 'dispatch' && v === mission?.vehicle)
@@ -383,6 +384,9 @@ function groundAt(q) {
   return x >= 80 && x <= 520 && y >= 80 && y <= 520 ? 'paving' : 'road';
 }
 const handling = {
+  相乗りクーペ: [320, 3.32, 338],
+  送迎セダン: [267, 3.05, 328],
+  荷役ワゴン: [225, 2.56, 271],
   バス: [185, 2.05, 236],
   配送車: [220, 2.42, 274],
   救急車: [285, 2.89, 328],

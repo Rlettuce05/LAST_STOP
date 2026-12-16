@@ -227,6 +227,18 @@ function drawLamps(v) {
     );
 }
 function drawLocalOutfit(a) {
+  if (a.club === 0) {
+    circ(0, 0, 7, '#693f32');
+    rect(6, -5, 6, 10, '#eaa657');
+  }
+  if (a.club === 1) {
+    rect(-7, -6, 6, 12, '#533860');
+    rect(6, -6, 3, 12, '#321d30');
+  }
+  if (a.club === 2) {
+    rect(-5, -10, 4, 20, '#ffd283');
+    circ(4, 0, 6, '#eeb254');
+  }
   const profile = localById.get(a.residentId);
   if (!profile) return;
   if (profile.place) {
@@ -257,7 +269,7 @@ function drawLocalOutfit(a) {
 }
 function drawStreetVoices() {
   let taken = [];
-  for (const a of [...people,...cars]) {
+  for (const a of scene ? scene.people : [...people, ...cars]) {
     if (a.dead || !a.speech || a.speech.until < time || dist(a, p) > 440) continue;
     const width = Array.from(a.speech.text).length * 12 + 20;
     const x = clamp(a.x, cam.x + (width / 2 + 8 - Vw / 2) / zoom, cam.x + (Vw / 2 - width / 2 - 8) / zoom);

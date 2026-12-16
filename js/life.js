@@ -204,9 +204,11 @@ function renderLife(tab, target) {
     return;
   }
   if (tab === 'social') {
+    passengerChat(add, button);
     let a = target || nearResident() || companion(),
       r = a && life.residents[a.residentId];
     if (!r) {
+      if (shift?.rider && p.car === shift.vehicle && shift.stage === 1) return;
       let g = nearest(
         worldPeople().filter(a => a.faction >= 0 && !a.dead && a.cityKind === 'patrol'),
         65
@@ -227,6 +229,8 @@ function renderLife(tab, target) {
     }
     add(r.name + ' / ' + r.job + ' / ' + relationship(r) + ' ' + r.friend);
     groupPanel(a, add, button);
+    workplaceChat(a, add, button);
+    neighborChat(a, add, button);
     localChat(a, add, button);
     for (let m of r.memories) add('D' + m.day + '：' + m.text, 'muted');
     button('挨拶・近況を話す', () => {

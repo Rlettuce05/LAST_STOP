@@ -90,6 +90,8 @@ function gangJoin(f) {
   for (let i = 0; i < gangs.length; i++) if (i !== f) changeRep(i, -15);
   cityLog(gangs[f].name + ' に加入 / ' + gangRank().name);
   journal(gangs[f].short + ' に加入');
+  const c = clubs[f];
+  messageFrom(gangs[f].short, c.base + 'に集まるのは' + c.hours[0] + '時。顔を出してね。');
   return true;
 }
 
@@ -135,6 +137,7 @@ function gangMenuRender() {
   }
   if (!own) {
     desc.textContent = '評判 ' + reputation[f] + ' / 紹介 ' + life.contacts[f] + '/2（会話または評判15以上）';
+    clubActions(f, desc, add, false);
     add('拠点の構成員と話す', () => {
       if (life.lastContact !== undefined && time - life.lastContact < 20) {
         feed('別の機会に話しましょう');
@@ -142,6 +145,7 @@ function gangMenuRender() {
       }
       life.lastContact = time;
       life.contacts[f] = Math.min(2, life.contacts[f] + 1);
+      clubContact(f);
       journal(gangs[f].short + ' の構成員と面識を得た');
     });
     add(
@@ -256,6 +260,7 @@ function gangMenuRender() {
       },
       emp.gangFunds[f] < 120 || emp.salaryDay?.[f] === dayNow()
     );
+  clubActions(f, desc, add, true);
   add('組織から脱退する', () => {
     gangLeave();
     gangClose();
@@ -348,6 +353,7 @@ function gangFinish(ok, reason) {
     stats.earned += t.reward;
     gangJobs[t.f]++;
     gangCompleted++;
+    together('task', t.name + ' を一緒に終えた', 'おつかれ、帰りに何か食べよう。');
     changeRep(t.f, 8);
     gangEarn(t.f, t.xp);
     emp.gangFunds[t.f] = Math.min(2000, emp.gangFunds[t.f] + Math.round(t.reward * 0.35));

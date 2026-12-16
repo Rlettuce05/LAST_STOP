@@ -11,6 +11,7 @@ function relationship(r) {
   if (r.employer != null) roles.push('従業員');
   else if (r.site != null && r.site === career.site && career.id) roles.push('同僚');
   if (r.partner) roles.push('取引相手');
+  if (r.competitor && emp.assets.length) roles.push('競合 ' + r.competitor);
   if (r.gang != null && member >= 0) roles.push(r.gang === member ? '組織の仲間' : '競争相手');
   if (r.friend < -10) roles.push('敵対');
   else if (r.friend >= 14) roles.push('友人');

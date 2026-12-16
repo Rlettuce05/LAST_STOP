@@ -607,3 +607,170 @@ test('連絡先から発見済みの目印で待ち合わせ、遠方から徒�
   await page.getByText(/先に着いたら/).waitFor();
   assert.equal(await page.evaluate(() => life.unread), false);
 });
+
+test('勤務の列は実際に動き、同僚の応援と会計で在庫が減り、精算明細が残る', async t => {
+  const page = await street(t);
+  const line = await page.evaluate(() => {
+    init(42);
+    play();
+    enterBuilding(facilities[0]);
+    careerHire(careers[0], facilities[0]);
+    careerStart();
+    for (let j = 0; j < 400; j++) update(0.04);
+    const staff = scene.people[0];
+    p.x = staff.x - 25;
+    p.y = staff.y;
+    const customers = scene.people.filter(a => a.customer);
+    return [
+      customers.length,
+      customers.every(a => dist(a, { x: 606, y: 187 + a.lineIndex * 39 }) < 8),
+      relationship(life.residents[staff.residentId])
+    ];
+  });
+  assert.deepEqual(line, [3, true, '同僚']);
+  await page.keyboard.press('t');
+  await page.getByText(/レジの応援/).click();
+  assert.deepEqual(
+    await page.evaluate(() => {
+      const district = life.districts[0],
+        count = scene.people.filter(a => a.leaving).length;
+      const before = [shift.queue, district.stock, count, shift.covered];
+      p.x = shift.target.x;
+      p.y = shift.target.y;
+      careerAct();
+      return [...before, mode];
+    }),
+    [2, 71, 1, true, 'work']
+  );
+  const question = await page.locator('#workDetail').textContent();
+  const sum = [...question.matchAll(/\$(\d+)/g)].reduce((n, m) => n + Number(m[1]), 0);
+  await page.getByRole('button', { name: '$' + sum, exact: true }).click();
+  assert.deepEqual(
+    await page.evaluate(() => {
+      const d = life.districts[0];
+      const stock = d.stock,
+        dirty = shift.needClean;
+      careerEnd('退勤');
+      saveGame();
+      loadGame();
+      return [stock, dirty, life.slips[0].site, life.slips[0].count];
+    }),
+    [53, 1, 0, 1]
+  );
+});
+
+test('タクシーで乗客と会話し、助言を聞き、目的地で次の客に交代する', async t => {
+  const page = await street(t);
+  await page.evaluate(() => {
+    init(55);
+    play();
+    const site = facilities.find(b => b.type === 'taxi');
+    Object.assign(p, site.door);
+    careerHire(
+      careers.find(c => c.id === 'taxi'),
+      site
+    );
+    careerStart();
+    const v = shift.vehicle;
+    Object.assign(p, { x: v.x, y: v.y });
+    enterExit();
+    Object.assign(v, { x: shift.target.x, y: shift.target.y, speed: 0 });
+    Object.assign(p, { x: v.x, y: v.y });
+    for (let n = 0; n < 36; n++) update(0.04);
+  });
+  assert.equal(await page.evaluate(() => !!shift.rider), true);
+  await page.keyboard.press('t');
+  await page.getByText('街のおすすめを聞く').click();
+  assert.deepEqual(
+    await page.evaluate(() => {
+      const hint = p.car.speech.text.includes('歩いて');
+      saveGame();
+      loadGame();
+      const seated = !!shift.rider;
+      Object.assign(p.car, { x: shift.target.x, y: shift.target.y, speed: 0 });
+      Object.assign(p, { x: p.car.x, y: p.car.y });
+      for (let n = 0; n < 36; n++) update(0.04);
+      return [hint, seated, shift.count, !!shift.rider, !!shift.passenger];
+    }),
+    [true, true, 1, false, true]
+  );
+});
+
+test('3組織の活動時間と集合場所、紹介条件、昇進後の車と地元への投資が連動する', async t => {
+  const page = await street(t);
+  assert.deepEqual(
+    await page.evaluate(() => {
+      const checks = [];
+      for (let f = 0; f < 3; f++) {
+        init(42);
+        play();
+        const hours = [17, 21, 6];
+        time = (1440 + hours[f] * 60 - 1060) / 3;
+        for (let j = 0; j < 220; j++) {
+          time += 0.1;
+          pedestrianTick(0.1);
+        }
+        const group = people.filter(a => a.club === f && a.atClub);
+        const car = cars.find(v => v.club === f);
+        const check =
+          group.length === 2 &&
+          group.every(a => dist(a, gangHQ[f]) < 45) &&
+          car.kind === clubs[f].car &&
+          !canDrive(car);
+        Object.assign(p, gangHQ[f]);
+        const intro = !gangJoin(f);
+        life.contacts[f] = 2;
+        const accepted = gangJoin(f);
+        const r = gangRecord(f);
+        r.days = [0, 1, 2, 3, 4];
+        r.types = { courier: 3, patrol: 2 };
+        gangXP[f] = 180;
+        reputation[f] = 55;
+        gangOpen(f);
+        const action = [...$('gangButtons').children].find(b => b.textContent.includes(clubs[f].cause));
+        action.click();
+        const active = life.communityDay.f === f && emp.gangFunds[f] === 60 && canDrive(car);
+        gangClose();
+        clubContact(f);
+        const contact = group.find(a => life.residents[a.residentId].contact);
+        checks.push([check, intro, accepted, active, !!contact && inviteResident(contact)]);
+      }
+      return checks;
+    }),
+    Array.from({ length: 3 }, () => Array(5).fill(true))
+  );
+});
+
+test('地元企業と外部資本で商品、従業員、地域への影響が変わり常連客の記憶が残る', async t => {
+  const page = await street(t);
+  assert.deepEqual(
+    await page.evaluate(() => {
+      init(42);
+      play();
+      const store = facilities[0];
+      const data = [];
+      for (const r of emp.rivals) {
+        r.sites.push(0);
+        enterBuilding(store);
+        const d = life.districts[0],
+          safety = d.safety;
+        rivalInvestment(r);
+        regularVisit();
+        regularVisit();
+        data.push([
+          localMeal().name,
+          life.residents['site-0-0'].job,
+          d.safety - safety,
+          life.residents['site-0-0'].meals
+        ]);
+        r.sites.pop();
+        exitBuilding();
+      }
+      return data;
+    }),
+    [
+      ['市場弁当', '地元採用の店員', 1, 1],
+      ['限定デリセット', '本社からの派遣員', -1, 1]
+    ]
+  );
+});
