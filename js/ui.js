@@ -1,5 +1,38 @@
 'use strict';
 
+const WEAPON_SVGS = {
+  fist:
+    '<svg viewBox="0 0 64 28"><path fill="currentColor" d="M22 10c0-2 1.5-3.5 3.5-3.5h1.5V5c0-1.5 1.2-2.5 2.7-2.5 1.2 0 2.2.8 2.5 1.9.5-.7 1.3-1.1 2.2-1.1 1.5 0 2.6 1.1 2.6 2.6v.4c.5-.4 1.1-.6 1.8-.6 1.5 0 2.7 1.2 2.7 2.7v6.6c0 4.8-3.6 8.5-8.5 8.5h-4.5c-3.8 0-6.5-2.7-6.5-6.5V10Zm2.8 3.5h11.5v-1.8H24.8v1.8Z"/></svg>',
+  pistol:
+    '<svg viewBox="0 0 64 28"><path fill="currentColor" d="M12 7h37v4.5h-4.5l-1 2.5H27.5l-2.6 9.5H17l2.5-9.5H14l-2-2.2V7Zm38 1.5h3v3h-3v-3Z"/></svg>',
+  shotgun:
+    '<svg viewBox="0 0 64 28"><path fill="currentColor" d="M5 10h42v2.2h12v2.6H47v2.4H33l-1.5 2.3H24l1.2-2.3H15.5L8.5 23H4l4.5-6.8V10Zm21 7.2h6.5v-2.2H26v2.2Z"/></svg>',
+  car:
+    '<svg viewBox="0 0 64 28"><path fill="currentColor" d="M12 14.5 17.5 8h24l6.5 6.5h4.5c1.4 0 2.5 1.1 2.5 2.5v3.5h-4.8a4.7 4.7 0 0 1-9.4 0H23.2a4.7 4.7 0 0 1-9.4 0H9V17c0-1.4 1.1-2.5 2.5-2.5H12Zm6.5 8.2a2.7 2.7 0 1 0 0-5.4 2.7 2.7 0 0 0 0 5.4Zm27 0a2.7 2.7 0 1 0 0-5.4 2.7 2.7 0 0 0 0 5.4ZM19.2 10.4 15.8 14h28.8l-3.6-3.6H19.2Z"/></svg>'
+};
+
+let lastWeaponArt = '';
+
+function setPrompt(text) {
+  const el = $('prompt');
+  if (!text) {
+    el.replaceChildren();
+    return;
+  }
+  const nodes = [];
+  for (const part of String(text).split(/(\[[A-Z0-9]+\])/)) {
+    if (!part) continue;
+    if (/^\[[A-Z0-9]+\]$/.test(part)) {
+      const k = document.createElement('kbd');
+      k.textContent = part;
+      nodes.push(k);
+    } else {
+      nodes.push(document.createTextNode(part));
+    }
+  }
+  el.replaceChildren(...nodes);
+}
+
 function feed(s, bad = false) {
   notice.unshift({ s, bad, t: time });
   notice = notice.slice(0, 5);
@@ -48,29 +81,123 @@ function tone(type) {
   }
 }
 
+function updateVitalsAndLoadout() {
+  const hpVal = clamp(Math.ceil(p.hp), 0, 100);
+  $('hp').textContent = hpVal;
+  $('hpbar').style.width = hpVal + '%';
+  $('hpbar').style.background = hpVal < 30 ? '#ef5350' : hpVal < 60 ? '#f5b942' : '#3be498';
+
+  const hunger = clamp(Math.round(career?.hunger ?? 100), 0, 100);
+  if ($('hungerVal')) $('hungerVal').textContent = hunger;
+  if ($('hungerBar')) {
+    $('hungerBar').style.width = hunger + '%';
+    $('hungerBar').style.background = hunger < 20 ? '#ef5350' : '#f5b942';
+  }
+
+  const safety = clamp(Math.round(life?.districts?.[blockId(position())]?.safety ?? 100), 0, 100);
+  if ($('statusBarLabel') && $('statusBar') && $('statusBarVal')) {
+    if (wanted > 0 || heat > 0) {
+      const alertPct = clamp(Math.round(wanted * 20 + heat * 0.5), 8, 100);
+      $('statusBarLabel').textContent = 'ALERT';
+      $('statusBar').style.width = alertPct + '%';
+      $('statusBar').style.background = '#ef5350';
+      $('statusBarVal').textContent = wanted + '★';
+    } else {
+      $('statusBarLabel').textContent = '治安';
+      $('statusBar').style.width = safety + '%';
+      $('statusBar').style.background = safety < 40 ? '#f5b942' : '#38bdf8';
+      $('statusBarVal').textContent = safety;
+    }
+  }
+
+  let artKey = 'fist';
+  if (p.car) {
+    const carHp = Math.max(0, Math.round(p.car.hp));
+    $('weapon').textContent = p.car.kind || 'VEHICLE';
+    if ($('ammoMain')) $('ammoMain').textContent = carHp + '%';
+    if ($('ammoSub')) $('ammoSub').textContent = 'CAR HP';
+    artKey = 'car';
+  } else if (p.reload > 0) {
+    $('weapon').textContent = p.weapon === 3 ? 'SHOTGUN' : 'PISTOL';
+    if ($('ammoMain')) $('ammoMain').textContent = 'RELOAD';
+    if ($('ammoSub')) $('ammoSub').textContent = '';
+    artKey = p.weapon === 3 ? 'shotgun' : 'pistol';
+  } else if (p.weapon === 1) {
+    $('weapon').textContent = '素手';
+    if ($('ammoMain')) $('ammoMain').textContent = 'MELEE';
+    if ($('ammoSub')) $('ammoSub').textContent = '';
+    artKey = 'fist';
+  } else if (p.weapon === 2) {
+    $('weapon').textContent = 'PISTOL';
+    if ($('ammoMain')) $('ammoMain').textContent = String(p.ammo);
+    if ($('ammoSub')) $('ammoSub').textContent = '/ ' + p.reserve;
+    artKey = 'pistol';
+  } else {
+    $('weapon').textContent = 'SHOTGUN';
+    if ($('ammoMain')) $('ammoMain').textContent = String(p.shotAmmo);
+    if ($('ammoSub')) $('ammoSub').textContent = '/ ' + p.shotReserve;
+    artKey = 'shotgun';
+  }
+
+  if ($('weaponArt') && artKey !== lastWeaponArt) {
+    lastWeaponArt = artKey;
+    $('weaponArt').innerHTML = WEAPON_SVGS[artKey];
+  }
+  if ($('weaponReloadBtn')) {
+    $('weaponReloadBtn').disabled = Boolean(p.car || p.weapon === 1 || p.reload > 0);
+  }
+}
+
+function updateSpeedometer() {
+  const box = $('speedometer');
+  const arc = $('rpmArc');
+  if (p.car) {
+    const kmh = Math.round(Math.abs(p.car.speed) * 0.36);
+    const rpmRatio = clamp(Math.abs(p.car.speed) / 360, 0, 1);
+    $('speed').textContent = p.car.braking ? 'BRAKE' : String(kmh);
+    if ($('speedUnit')) $('speedUnit').textContent = p.car.braking ? 'STOPPING' : 'KM/H';
+    if (arc) arc.setAttribute('stroke-dashoffset', String(100 - rpmRatio * 100));
+    if ($('carGear'))
+      $('carGear').textContent = p.car.braking
+        ? 'BRK'
+        : p.car.speed < -5
+        ? 'R'
+        : kmh < 2
+        ? 'N'
+        : String(clamp(Math.ceil(kmh / 24), 1, 5));
+    if ($('carFuel')) $('carFuel').textContent = Math.round(p.car.fuel ?? 100) + '%';
+    if ($('carHp')) $('carHp').textContent = Math.max(0, Math.round(p.car.hp)) + '%';
+    if ($('carState')) $('carState').textContent = p.car.braking ? 'BRAKING' : kmh > 0 ? 'DRIVING' : 'IDLE';
+    if (box) {
+      box.classList.add('driving');
+      box.classList.remove('on-foot');
+    }
+  } else {
+    $('speed').textContent = 'ON FOOT';
+    if ($('speedUnit')) $('speedUnit').textContent = 'STATUS';
+    if (arc) arc.setAttribute('stroke-dashoffset', '100');
+    if ($('carGear')) $('carGear').textContent = '—';
+    if ($('carFuel')) $('carFuel').textContent = '—';
+    if ($('carHp')) $('carHp').textContent = '—';
+    if ($('carState')) $('carState').textContent = 'ON FOOT';
+    if (box) {
+      box.classList.add('on-foot');
+      box.classList.remove('driving');
+    }
+  }
+}
+
 function updateBaseHUD() {
   cityUI();
   gangUI();
   careerUI();
   $('cash').textContent = '$' + cash.toLocaleString();
   $('stars').innerHTML = Array.from({ length: 5 }, (_, i) => (i < wanted ? '<b>★</b>' : '☆')).join('');
-  $('hp').textContent = Math.ceil(p.hp);
-  $('hpbar').style.width = p.hp + '%';
-  $('hpbar').style.background = p.hp < 30 ? '#e78070' : '#86c4a6';
-  $('weapon').textContent = p.car
-    ? '車両 HP ' + Math.max(0, Math.round(p.car.hp))
-    : p.reload > 0
-    ? 'RELOADING'
-    : p.weapon === 1
-    ? '素手'
-    : p.weapon === 2
-    ? 'PISTOL ' + p.ammo + '/' + p.reserve
-    : 'SHOTGUN ' + p.shotAmmo + '/' + p.shotReserve;
+  updateVitalsAndLoadout();
   let minute = (1060 + Math.floor(time * 3)) % 1440;
   $('clock').textContent =
     String(Math.floor(minute / 60)).padStart(2, '0') + ':' + String(minute % 60).padStart(2, '0');
-  $('speed').textContent =
-    p.car && p.car.braking ? 'BRAKE' : p.car ? Math.round(Math.abs(p.car.speed) * 0.36) + ' km/h' : 'ON FOOT';
+  updateSpeedometer();
   $('mission').querySelector('strong').textContent = mission ? mission.name : 'FREE ROAM';
   $('objective').textContent = mission
     ? mission.type === 'car'
@@ -85,31 +212,33 @@ function updateBaseHUD() {
     $('objective').textContent += ' （' + Math.round(dist(p, mission.target) / 3) + ' m）';
   let a = actionNear(),
     v = nearCar();
-  $('prompt').textContent = atDepot()
-    ? '[E] 返却・給与精算'
-    : p.car
-    ? garageFuelTarget()
-      ? '[E] 給油 $25 / [F] 降車'
-      : '[F] 車両から降りる'
-    : a
-    ? '[E] ' + a.label
-    : v
-    ? '[F] ' +
-      (v.driver === 'npc'
-        ? '車両を奪う'
-        : canDrive(v)
-        ? v.owned
-          ? '自分の車に乗る'
-          : '貸与車に乗る'
-        : '無許可で乗る（窃盗）')
-    : '';
+  setPrompt(
+    atDepot()
+      ? '[E] 返却・給与精算'
+      : p.car
+      ? garageFuelTarget()
+        ? '[E] 給油 $25 / [F] 降車'
+        : '[F] 車両から降りる'
+      : a
+      ? '[E] ' + a.label
+      : v
+      ? '[F] ' +
+        (v.driver === 'npc'
+          ? '車両を奪う'
+          : canDrive(v)
+          ? v.owned
+            ? '自分の車に乗る'
+            : '貸与車に乗る'
+          : '無許可で乗る（窃盗）')
+      : ''
+  );
   $('district').textContent = scene
     ? scene.b.name
     : names[clamp(Math.floor(p.x / 600), 0, 4)] +
       ' / ' +
       ['NORTH', 'CENTRAL', 'SOUTH', 'DOCK'][clamp(Math.floor(p.y / 600), 0, 3)];
   renderFeed();
-  drawMap(mg, 250, 200, false);
+  drawMap(mg, mini.width, mini.height, false);
 }
 
 function gangUI() {
@@ -118,7 +247,7 @@ function gangUI() {
     member < 0
       ? '所属なし / 地図のHQで加入'
       : gangs[member].short + ' / ' + gangRank().name + ' / XP ' + gangXP[member];
-  el.style.color = member < 0 ? '#b9c9c9' : gangs[member].color;
+  el.style.color = member < 0 ? '#9cb0bc' : gangs[member].color;
   let t = gangTask;
   let pos = scene ? scene.b.door : p;
   $('gangTaskLine').textContent = t
@@ -147,6 +276,14 @@ function cityUI() {
     f = gangs[territory[i]];
   $('factionLine').textContent = f.short + ' の縄張り';
   $('factionLine').style.color = f.color;
+
+  const counts = [0, 0, 0];
+  for (const owner of territory) counts[owner] = (counts[owner] || 0) + 1;
+  const total = Math.max(1, territory.length);
+  if ($('segJackals')) $('segJackals').style.width = ((counts[0] / total) * 100).toFixed(1) + '%';
+  if ($('segViolet')) $('segViolet').style.width = ((counts[1] / total) * 100).toFixed(1) + '%';
+  if ($('segUnion')) $('segUnion').style.width = ((counts[2] / total) * 100).toFixed(1) + '%';
+
   let rep = $('repLine');
   rep.replaceChildren(
     ...gangs.map((a, i) => {
@@ -273,7 +410,7 @@ function updateLifeHUD() {
     '治安 ' + Math.round(d.safety) + ' / 景気 ' + Math.round(d.trade) + ' / 未処理事件 ' + life.casePoints;
   let a = nearResident();
   if (a && !actionNear() && !p.car)
-    $('prompt').textContent = '[T] ' + life.residents[a.residentId].name + ' と話す';
+    setPrompt('[T] ' + life.residents[a.residentId].name + ' と話す');
 }
 
 function updateEnterpriseHUD() {

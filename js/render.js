@@ -314,40 +314,126 @@ function drawActor(a, player = false) {
 }
 
 function drawMap(ctx, w, h, large) {
+  const pos = scene ? scene.b.door : p;
+  if (!large) {
+    const cx = w / 2,
+      cy = h / 2,
+      rad = Math.min(cx, cy) - 1,
+      scale = w / 1500,
+      vw = WW * scale,
+      vh = WH * scale;
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy, rad, 0, TAU);
+    ctx.clip();
+    rect(0, 0, w, h, '#0b141c', ctx);
+
+    ctx.save();
+    ctx.translate(cx - pos.x * scale, cy - pos.y * scale);
+    rect(0, 0, vw, vh, '#0f1c26', ctx);
+    for (let b of blocks) rect(b.x * scale, b.y * scale, b.w * scale, b.h * scale, '#1c2c38', ctx);
+    for (let b of parks) rect(b.x * scale, b.y * scale, b.w * scale, b.h * scale, '#183732', ctx);
+    for (let b of buildings) rect(b.x * scale, b.y * scale, b.w * scale, b.h * scale, '#2b3f4e', ctx);
+    for (let b of facilities) {
+      let x = b.door.x * scale,
+        y = b.door.y * scale;
+      circ(x, y, 3, b.type === 'job' ? '#f5b942' : '#4ade80', ctx);
+    }
+    cityMap(ctx, vw, vh, false);
+    gangMap(ctx, vw, vh, false);
+    careerMap(ctx, vw, vh, false);
+    drawBusinessMap(ctx, vw, vh, false);
+
+    const routeTarget = waypoint || mission?.target || (shift && !shift.target.inside ? shift.target : null);
+    if (routeTarget) {
+      ctx.save();
+      ctx.setLineDash([4, 4]);
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(pos.x * scale, pos.y * scale);
+      ctx.lineTo(routeTarget.x * scale, routeTarget.y * scale);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    let target = mission?.target;
+    if (target) circ(target.x * scale, target.y * scale, 4.5, '#ffcf73', ctx);
+    if (waypoint) circ(waypoint.x * scale, waypoint.y * scale, 4.5, '#d6a1df', ctx);
+    for (let v of cars) if (v.police && !v.dead) circ(v.x * scale, v.y * scale, 2.5, '#60a5fa', ctx);
+    for (let a of people) if (a.role === 'cop' && !a.dead) circ(a.x * scale, a.y * scale, 2, '#60a5fa', ctx);
+    ctx.restore();
+
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.14)';
+    ctx.lineWidth = 1;
+    for (const f of [0.38, 0.72]) {
+      ctx.beginPath();
+      ctx.arc(cx, cy, rad * f, 0, TAU);
+      ctx.stroke();
+    }
+
+    if (routeTarget) {
+      const dx = (routeTarget.x - pos.x) * scale,
+        dy = (routeTarget.y - pos.y) * scale,
+        d = Math.hypot(dx, dy);
+      if (d > rad - 8) {
+        const a = Math.atan2(dy, dx),
+          ex = cx + Math.cos(a) * (rad - 6),
+          ey = cy + Math.sin(a) * (rad - 6);
+        circ(ex, ey, 3.8, waypoint ? '#d6a1df' : '#f5b942', ctx);
+      }
+    }
+
+    const dir = p.car ? p.car.dir : p.dir || 0;
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(dir);
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.16)';
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.arc(0, 0, rad * 0.42, -0.42, 0.42);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = '#38bdf8';
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(7, 0);
+    ctx.lineTo(-4.5, 4.5);
+    ctx.lineTo(-2.5, 0);
+    ctx.lineTo(-4.5, -4.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.restore();
+    return;
+  }
+
   let sx = w / WW,
     sy = h / WH;
-  rect(0, 0, w, h, '#38484b', ctx);
-  for (let b of blocks) rect(b.x * sx, b.y * sy, b.w * sx, b.h * sy, '#7b887f', ctx);
-  for (let b of parks) rect(b.x * sx, b.y * sy, b.w * sx, b.h * sy, '#58735e', ctx);
-  for (let b of buildings) rect(b.x * sx, b.y * sy, b.w * sx, b.h * sy, '#56645e', ctx);
+  rect(0, 0, w, h, '#0e1922', ctx);
+  for (let b of blocks) rect(b.x * sx, b.y * sy, b.w * sx, b.h * sy, '#1b2b38', ctx);
+  for (let b of parks) rect(b.x * sx, b.y * sy, b.w * sx, b.h * sy, '#193933', ctx);
+  for (let b of buildings) rect(b.x * sx, b.y * sy, b.w * sx, b.h * sy, '#293d4c', ctx);
   for (let b of facilities) {
     let x = b.door.x * sx,
       y = b.door.y * sy;
-    circ(x, y, large ? 5 : 3, b.type === 'job' ? '#f1ca76' : '#a1d5ad', ctx);
-    if (large) txt(b.name, x, y - 9, '#e4ebd9', 10, 'center', 700, ctx);
+    circ(x, y, 5, b.type === 'job' ? '#f5b942' : '#4ade80', ctx);
+    txt(b.name, x, y - 9, '#e6eef4', 10, 'center', 700, ctx);
   }
-  cityMap(ctx, w, h, large);
-  gangMap(ctx, w, h, large);
-  careerMap(ctx, w, h, large);
+  cityMap(ctx, w, h, true);
+  gangMap(ctx, w, h, true);
+  careerMap(ctx, w, h, true);
   let target = mission?.target;
-  if (target) circ(target.x * sx, target.y * sy, large ? 7 : 5, '#ffcf73', ctx);
-  if (waypoint) circ(waypoint.x * sx, waypoint.y * sy, large ? 6 : 4, '#d6a1df', ctx);
-  for (let v of cars) if (v.police && !v.dead) circ(v.x * sx, v.y * sy, large ? 4 : 2.5, '#87baff', ctx);
-  for (let a of people)
-    if (a.role === 'cop' && !a.dead) circ(a.x * sx, a.y * sy, large ? 3 : 2, '#87baff', ctx);
-  let pos = scene ? scene.b.door : p;
-  circ(pos.x * sx, pos.y * sy, large ? 6 : 4, '#fff9e8', ctx);
-  if (!large && !scene) {
-    ctx.strokeStyle = '#e9e7ca77';
-    ctx.lineWidth = 0.8;
-    ctx.strokeRect(
-      (cam.x - Vw / (2 * zoom)) * sx,
-      (cam.y - Vh / (2 * zoom)) * sy,
-      (Vw / zoom) * sx,
-      (Vh / zoom) * sy
-    );
-  }
-  drawBusinessMap(ctx, w, h, large);
+  if (target) circ(target.x * sx, target.y * sy, 7, '#ffcf73', ctx);
+  if (waypoint) circ(waypoint.x * sx, waypoint.y * sy, 6, '#d6a1df', ctx);
+  for (let v of cars) if (v.police && !v.dead) circ(v.x * sx, v.y * sy, 4, '#60a5fa', ctx);
+  for (let a of people) if (a.role === 'cop' && !a.dead) circ(a.x * sx, a.y * sy, 3, '#60a5fa', ctx);
+  circ(pos.x * sx, pos.y * sy, 6, '#38bdf8', ctx);
+  drawBusinessMap(ctx, w, h, true);
 }
 
 function renderWorld() {

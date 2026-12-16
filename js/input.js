@@ -270,6 +270,18 @@ $('empClose').onclick = empClose;
 
 $('empButton').onclick = empOpen;
 
+if ($('weaponSwapBtn'))
+  $('weaponSwapBtn').onclick = e => {
+    e.currentTarget.blur();
+    keyAction('weapon');
+  };
+
+if ($('weaponReloadBtn'))
+  $('weaponReloadBtn').onclick = e => {
+    e.currentTarget.blur();
+    reload();
+  };
+
 function handleEnterpriseKey(key) {
   if (mode === 'emp') {
     if (key === 'escape' || key === 'b') empClose();
