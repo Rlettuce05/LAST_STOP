@@ -426,3 +426,338 @@ test('キーボードでメニューを移動・決定・終了し、入力が�
   assert.deepEqual(await page.evaluate(() => [mode, keys.size]), ['play', 0]);
   await page.keyboard.up('w');
 });
+
+test('作業ゼロの勤務、再就職、無信用での融資、組織XPだけで成長制限を回避できない', async t => {
+  const page = await openCity(t);
+  const result = await page.evaluate(() => {
+    const b = facilities.find(b => b.type === 'shop'),
+      c = careers.find(c => c.id === 'retail');
+    enterBuilding(b);
+    careerHire(c, b);
+    careerStart();
+    const before = cash;
+    time += 80;
+    careerEnd('退勤');
+    const next = career.next;
+    careerOpen();
+    [...$('careerButtons').children].find(b => b.textContent === '退職する').click();
+    careerClose();
+    const rehired = careerHire(c, b);
+    gangXP[0] = 9999;
+    reputation[0] = 100;
+    return [
+      rehired,
+      careerStart(),
+      next === career.next,
+      cash - before,
+      workRecord(c.id).good,
+      careerRank(),
+      creditLimit(),
+      gangLevel(0)
+    ];
+  });
+  assert.deepEqual(result, [true, false, true, 0, 0, 0, 0, 0]);
+});
+
+test('地区別の需要と計画、待遇要求の期限・退職、事業喪失後の再就職支援が連動する', async t => {
+  const page = await openCity(t);
+  const r = await page.evaluate(() => {
+    init(42);
+    play();
+    const i = facilities.findIndex(b => b.type === 'shop');
+    enterBuilding(facilities[i]);
+    cash = 1500;
+    if (!empBuy(i)) throw Error('shop buy');
+    const a = empAt(i);
+    empHire(a);
+    const d = dayNow(),
+      active = businessFactor(a);
+    a.planUntil = d - 1;
+    const expired = businessFactor(a);
+    const before = emp.rivals[0].capital;
+    strategyDay(d);
+    const o = life.offers.find(o => o.kind === 'staff');
+    strategyDay(o.due);
+    resolveOffer(o, false);
+    const staff = a.staff,
+      competition = emp.rivals[0].capital - before;
+    empRemove(a, true);
+    resolveOffer(
+      life.offers.find(o => o.kind === 'training'),
+      true
+    );
+    for (let j = 3; j < 12; j++) strategyDay(d + j);
+    return [
+      expired < active,
+      staff,
+      competition,
+      emp.losses,
+      life.trainingUntil > d,
+      life.districts.every(b => b.history.length === 7),
+      localPrice(100, 1) > localPrice(100, 4)
+    ];
+  });
+  assert.deepEqual(r, [true, 0, 120, 1, true, true, true]);
+});
+
+test('依頼報酬は受注時に確定し、重複精算やロードで当日の需要が戻らない', async t => {
+  const page = await openCity(t);
+  const r = await page.evaluate(() => {
+    const before = cash;
+    startMission();
+    missionAdvance();
+    missionAdvance();
+    finishMission();
+    const income = cash - before,
+      discount = dispatchReward(jobs[1]);
+    saveGame();
+    init(99);
+    loadGame();
+    const restored = discount === dispatchReward(jobs[1]);
+    startMission();
+    time += 480;
+    return [
+      income,
+      discount < jobs[1].reward,
+      restored,
+      mission.reward === discount,
+      dispatchReward(jobs[1]) === jobs[1].reward
+    ];
+  });
+  assert.deepEqual(r, [220, true, true, true, true]);
+});
+
+test('通常入力で自家用車の乗降、徒歩入店、採用、レジ、保存再開、地区・車両・地図を操作する', async t => {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  const err = [];
+  t.after(async () => {
+    await page.close();
+    assert.deepEqual(err, []);
+  });
+  page.on('pageerror', e => err.push(e.message));
+  page.setDefaultTimeout(15000);
+  const key = k => page.keyboard.press(k),
+    mode = () => page.evaluate(() => cityDebug.mode);
+  const walk = async (k, axis, value) => {
+    await page.keyboard.down(k);
+    await page.waitForFunction(
+      ([axis, value, k]) =>
+        ['a', 'w'].includes(k) ? cityDebug.player[axis] <= value : cityDebug.player[axis] >= value,
+      [axis, value, k]
+    );
+    await page.keyboard.up(k);
+  };
+  await page.goto(url);
+  await key('Enter');
+  assert.equal(await mode(), 'play');
+  await key('f');
+  assert.equal(await page.evaluate(() => cityDebug.player.car?.owned), true);
+  await key('f');
+  await walk('w', 'y', 498);
+  await walk('a', 'x', 212);
+  await key('e');
+
+  assert.equal(await page.evaluate(() => cityDebug.scene?.type), 'shop');
+  await key('j');
+  await key('Tab');
+  await key('Enter');
+  await key('Tab');
+  await key('Enter');
+  assert.equal(await mode(), 'play');
+  await walk('d', 'x', 630);
+  await walk('w', 'y', 239);
+  await key('e');
+  assert.equal(await mode(), 'work');
+  const question = await page.locator('#workDetail').textContent();
+  const sum = [...question.matchAll(/\$(\d+)/g)].reduce((total, m) => total + Number(m[1]), 0);
+  assert.ok(sum > 0);
+  await page.getByRole('button', { name: '$' + sum, exact: true }).click();
+  await page.waitForFunction(() => shift?.count === 1);
+
+  await key('k');
+  await page.reload();
+  await key('Enter');
+  assert.equal(await page.evaluate(() => shift?.count), 1);
+  assert.equal(await page.evaluate(() => cityDebug.scene?.type), 'shop');
+  await key('b');
+  await page.getByRole('button', { name: '地区情報' }).click();
+
+  await page.getByRole('button', { name: /相談・記録/ }).click();
+  await key('Escape');
+  await key('l');
+  await page.getByText('車両・ロードサービス', { exact: true }).click();
+  assert.match(await page.locator('#lifeBody').textContent(), /出張給油/);
+  await key('Escape');
+  await key('m');
+  await key('ArrowRight');
+  await key('Enter');
+  assert.equal(await mode(), 'play');
+});
+
+test('進行方向が故障車で塞がれても向かいの路肩と衝突せず、Uターンで復帰する', async t => {
+  const page = await openCity(t);
+  const details = await page.evaluate(() => {
+    init(42);
+    play();
+    const edge = lanes.findIndex(l => l.from === 8 && l.to === 9);
+    const l = lanes[edge],
+      v = cars.find(v => v.traffic);
+    Object.assign(v, { edge, along: 89, x: 769, y: 1824, speed: 0, stopped: 0 });
+    const parked = vehicle(770, 1733, 0, 'gray'),
+      stranded = vehicle(815, 1859, 0, 'gray');
+    cars = [v, parked, stranded];
+    let clearance = Infinity,
+      step = 0;
+    for (let i = 0; i < 160; i++) {
+      time += 0.04;
+      const prev = { x: v.x, y: v.y };
+      advanceTraffic(v, 0.04);
+      clearance = Math.min(clearance, dist(v, parked), dist(v, stranded));
+      step = Math.max(step, dist(v, prev));
+    }
+    return [v.edge !== edge, clearance >= 38, step < 10, v.speed > 0];
+  });
+  assert.deepEqual(details, [true, true, true, true]);
+});
+
+test('受刑時に犯罪収益を失い、困窮時はクリニックの支援で再就職できる', async t => {
+  const page = await openCity(t);
+  const result = await page.evaluate(() => {
+    init(7);
+    play();
+    const site = type => facilities.find(b => b.type === type);
+    enterBuilding(site('bank'));
+    const before = empNet();
+    const counter = scene.actions.find(a => a.kind === 'rob');
+    p.x = counter.x;
+    p.y = counter.y;
+    commitCrime(counter);
+    const gain = empNet() > before;
+    lifeSurrender();
+    const loss = empNet() < before;
+    for (let n = 0; n < 1000 && mode === 'jail'; n++) jailTick(0.16);
+    play();
+    if (scene) exitBuilding();
+    cash = 0;
+    career.debt = 200;
+    career.hunger = 0;
+    progress().homeless = true;
+    enterBuilding(site('shop'));
+    careerHire(
+      careers.find(c => c.id === 'retail'),
+      scene.b
+    );
+    const denied = !careerStart();
+    exitBuilding();
+    enterBuilding(site('clinic'));
+    openLife();
+    [...$('lifeBody').querySelectorAll('button')].find(b => b.textContent.includes('無料の食事')).click();
+    closeLife();
+    exitBuilding();
+    enterBuilding(site('shop'));
+    return [gain, loss, denied, career.hunger > 0, careerStart(), career.debt === 200];
+  });
+  assert.deepEqual(result, [true, true, true, true, true, true]);
+});
+
+test('整備は同じ故障の診断・部品選定・交換・検査を正しい順に実行する', async t => {
+  const page = await openCity(t);
+  const result = await page.evaluate(() => {
+    init(73);
+    play();
+    const b = facilities.find(b => b.type === 'garage');
+    enterBuilding(b);
+    careerHire(
+      careers.find(c => c.id === 'mechanic'),
+      b
+    );
+    careerStart();
+    function openTask() {
+      p.x = shift.target.x;
+      p.y = shift.target.y;
+      interact();
+    }
+    function answer(i) {
+      $('workChoices').children[i].click();
+    }
+    openTask();
+    const fault = shift.fault;
+    answer(fault);
+    openTask();
+    const same = shift.fault === fault;
+    answer([1, 2, 0][fault]);
+    openTask();
+    const process = workChallenge.remaining.length;
+    for (const i of [2, 0, 1, 3]) answer(i);
+    return [same, process, mode, shift.count, shift.fault];
+  });
+  assert.deepEqual(result, [true, 4, 'play', 3, null]);
+});
+
+test('救急勤務で実際の要請を選択し、搬送中の状態を保存して病院で一度だけ解決する', async t => {
+  const page = await openCity(t);
+  const result = await page.evaluate(() => {
+    init(7);
+    play();
+    const b = facilities.find(b => b.type === 'clinic');
+    p.x = b.door.x;
+    p.y = b.door.y;
+    const e = spawnCityEvent('aid', 6);
+    careerHire(
+      careers.find(c => c.id === 'medic'),
+      b
+    );
+    careerStart();
+    const vehicle = shift.vehicle;
+    p.x = vehicle.x;
+    p.y = vehicle.y;
+    enterExit();
+    function stop() {
+      let q = shift.target;
+      p.car.x = p.x = q.x;
+      p.car.y = p.y = q.y;
+      p.car.speed = 0;
+      for (let i = 0; i < 33; i++) update(0.04);
+    }
+    stop();
+    const assigned = shift.eventId === e.id && e.stage === 'transport' && e.victim.onBoard;
+    saveGame();
+    init(34);
+    loadGame();
+    play();
+    const restored = cityEvents[0].victim.onBoard && p.car === shift.vehicle;
+    const before = cash;
+    stop();
+    return [assigned, restored, cityEvents.length, shift.count, cash - before, eventStats.resolved];
+  });
+  assert.deepEqual(result, [true, true, 0, 1, 90, 1]);
+});
+
+test('警察の勤務では確保と被害品返却の両方で1件になり、二重精算されない', async t => {
+  const page = await openCity(t);
+  const result = await page.evaluate(() => {
+    init(42);
+    play();
+    const b = facilities.find(b => b.type === 'police');
+    p.x = b.door.x;
+    p.y = b.door.y;
+    const e = spawnCityEvent('robbery', 6);
+    careerHire(
+      careers.find(c => c.id === 'police'),
+      b
+    );
+    careerStart();
+    const act = () => {
+      p.x = shift.target.x;
+      p.y = shift.target.y;
+      interact();
+    };
+    const before = cash;
+    act();
+    const arrested = e.thief.arrested && !shift.count;
+    act();
+    cityInteract(e);
+    return [arrested, shift.count, cash - before, cityEvents.length, wanted];
+  });
+  assert.deepEqual(result, [true, 1, 100, 0, 0]);
+});
