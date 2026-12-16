@@ -224,6 +224,10 @@ function trafficTick(dt) {
   let active = 0;
   roadClock += dt;
   for (const v of cars) {
+    if (v.service) {
+      finishService(v);
+      continue;
+    }
     if (v.traffic) active++;
     if (v.dead) {
       // Public roadside repairs take time. Private, mission and work vehicles have their own recovery.
@@ -378,7 +382,15 @@ function carUpdate(v, dt) {
     if (back) v.speed -= v.speed > 0 ? 440 * dt : 175 * dt;
     v.speed *= Math.pow(keys.has('space') ? 0.009 : gas || back ? 0.85 : 0.24, dt);
     v.speed = clamp(v.speed, -100, keys.has('shift') ? 55 : 350);
-    v.dir += turn * 2.9 * dt * clamp(Math.abs(v.speed) / 55, 0.28, 1) * Math.sign(v.speed || 1);
+    const grip = clamp(1.15 - Math.abs(v.speed) / 700, 0.62, 1);
+    v.steer = (v.steer || 0) + (turn - (v.steer || 0)) * Math.min(1, dt * 11);
+    v.dir += v.steer * 3.1 * dt * clamp(Math.abs(v.speed) / 52, 0, 1) * grip * Math.sign(v.speed);
+    v.braking = keys.has('space') || (back && v.speed > 0);
+    if (!v.fuel && !v.warned) {
+      v.warned = true;
+      feed('ガス欠 / [L] 車両・ロードサービス', true);
+    }
+    if (v.fuel) v.warned = false;
   } else if (v.police) {
     v.pathT -= dt;
     let direct = los(v, p);
@@ -412,6 +424,9 @@ function carUpdate(v, dt) {
   if (collision) {
     if (player && old > 45) {
       v.hp -= old * 0.035;
+      v.hit = time;
+      if (shift?.vehicle === v && old > 85) shift.delays = (shift.delays || 0) + 1;
+      feed('衝突 / 車両 HP ' + Math.max(0, Math.round(v.hp)), true);
       shake = Math.min(9, old / 35);
       spark(v.x + Math.cos(v.dir) * 23, v.y + Math.sin(v.dir) * 23, '#e9c78b', 8);
       tone('hit');
@@ -457,5 +472,115 @@ function carUpdate(v, dt) {
       hurt(p, 40);
       feed('車両が大破した', true);
     }
+  }
+}
+
+const services = {
+  fuel: { cost: 35, delay: 5, label: '出張給油 +50%' },
+  repair: { cost: 95, delay: 10, label: '応急復旧 HP 65' },
+  tow: { cost: 65, delay: 12, label: '整備工場へレッカー搬送' }
+};
+function orderService(v, kind) {
+  const item = services[kind];
+  if (
+    !item ||
+    !cars.includes(v) ||
+    !v.owned ||
+    v.service ||
+    Math.abs(v.speed) > 1 ||
+    (v.driver && v !== p.car)
+  )
+    return false;
+  if ((kind === 'fuel' && v.fuel >= 100) || (kind === 'repair' && v.hp >= 65 && !v.dead)) return false;
+  if (!pay(item.cost)) return false;
+  if (p.car === v) {
+    p.car = null;
+    v.driver = null;
+  }
+  v.speed = 0;
+  v.eventLocked = true;
+  v.service = { kind, due: time + item.delay };
+  feed(item.label + ' / 到着まで ' + item.delay + '秒');
+  return true;
+}
+function finishService(v) {
+  const job = v.service;
+  if (time < job.due) return;
+  if (job.kind === 'tow' || job.kind === 'depot') {
+    const base = job.target || facilities.find(b => b.type === 'garage').door;
+    const spots = [0, 58, -58, 116, -116, 174, -174].map(dx => ({
+      x: base.x + dx,
+      y: base.y + (job.target ? 0 : 56)
+    }));
+    const q = spots.find(q => cityOutdoorFree(q.x, q.y, v.r) && !cars.some(o => v !== o && dist(q, o) < 48));
+    if (!q) {
+      job.due = time + 2;
+      return;
+    }
+    Object.assign(v, q, { dir: 0 });
+    if (job.kind === 'depot') v.stored = true;
+    else {
+      waypoint = { ...q };
+      if (v.dead) {
+        v.dead = false;
+        v.hp = 5;
+      }
+    }
+  } else if (job.kind === 'repair') {
+    v.dead = false;
+    v.hp = 65;
+  } else v.fuel = Math.min(100, v.fuel + 50);
+  v.eventLocked = !!v.stored;
+  v.service = null;
+  if (v.owned) feed('ロードサービス完了 / ' + services[job.kind].label);
+}
+function fleetMenu(add, button) {
+  button('生活・資産に戻る', () => renderLife('overview'));
+  const owned = cars.filter(v => v.owned);
+  add('所有 ' + owned.length + '台 / 停車中に依頼できます。受付時に降車します。');
+  for (const v of owned) {
+    add(
+      'No.' +
+        v.id +
+        ' ・ ' +
+        Math.round(dist(position(), v) / 3) +
+        'm / ' +
+        (v.dead ? '大破' : 'HP ' + Math.round(v.hp)) +
+        ' / 燃料 ' +
+        Math.round(v.fuel) +
+        '%'
+    );
+    button('地図で追う', () => {
+      waypoint = { x: v.x, y: v.y };
+      closeLife();
+    });
+    if (v.service) {
+      add('作業中 / 残り ' + Math.ceil(v.service.due - time) + '秒');
+      continue;
+    }
+    for (const [kind, item] of Object.entries(services))
+      button(
+        item.label + ' / $' + item.cost + ' ・ ' + item.delay + '秒',
+        () => {
+          if (orderService(v, kind)) closeLife();
+        },
+        cash < item.cost ||
+          Math.abs(v.speed) > 1 ||
+          (kind === 'fuel' && v.fuel >= 100) ||
+          (kind === 'repair' && v.hp >= 65 && !v.dead)
+      );
+    const price = v.dead ? 30 : Math.floor(70 + Math.max(0, v.hp) * 2);
+    const label = (v.dead ? '廃車' : '売却') + ' +$' + price;
+    button(
+      label,
+      () => {
+        if (!v.driver && cars.includes(v) && confirm(label + ' で手放しますか？')) {
+          cars = cars.filter(o => o !== v);
+          cash += price;
+          renderLife('fleet');
+        }
+      },
+      !!v.driver
+    );
   }
 }

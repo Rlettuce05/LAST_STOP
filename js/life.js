@@ -147,6 +147,8 @@ function renderLife(tab, target) {
   let body = $('lifeBody');
   body.replaceChildren();
   $('lifeTitle').textContent = {
+    select: '行動を選択',
+    fleet: '車両・ロードサービス',
     overview: '生活と資産',
     social: '住民との会話',
     crime: '行動の確認',
@@ -166,6 +168,15 @@ function renderLife(tab, target) {
     body.append(e);
   };
   let d = life.districts[blockId(position())];
+  if (tab === 'select') {
+    for (const a of target)
+      button(a.label, () => {
+        closeLife();
+        performAction(a);
+      });
+    return;
+  }
+  if (tab === 'fleet') return fleetMenu(add, button);
   if (tab === 'crime') {
     add('この行動は犯罪として記録されます。勤務・住民との関係・周辺店舗にも影響します。');
     button(target.label + '（実行）', () => {
@@ -264,6 +275,11 @@ function renderLife(tab, target) {
       ' / 有罪歴 ' +
       life.convictions
   );
+  button('車両・ロードサービス', () => renderLife('fleet'));
+  button('進行状況を保存 [K]', () => {
+    closeLife();
+    saveGame();
+  });
   let at = facilities.find(b => careerAt(b));
   if (at?.type === 'bank') {
     button(

@@ -6,10 +6,20 @@ function worldOptions() {
   if (d) opts.push({ x: d.x, y: d.y, kind: 'drop', ref: d, label: '現金 $' + d.n + ' を拾う' });
   if (scene) {
     opts.push({ ...scene.exit, kind: 'exit', label: '外へ出る' });
-    opts.push(...scene.actions);
+    for (const a of scene.actions) {
+      if (a.kind === 'job') {
+        const next = jobs[missionIndex % jobs.length];
+        opts.push({
+          ...a,
+          label: mission
+            ? '仕事を中止'
+            : (next.illegal ? '非合法' : '合法') + ' / ' + next.name + ' $' + next.reward
+        });
+      } else opts.push(a);
+    }
   } else {
     for (let b of facilities) opts.push({ ...b.door, kind: 'enter', ref: b, label: b.name + ' に入る' });
-    if (mission?.stage === 'pickup' || mission?.stage === 'drop')
+    if (mission?.type === 'delivery')
       opts.push({
         ...mission.target,
         kind: 'mission',
@@ -20,36 +30,45 @@ function worldOptions() {
   return opts;
 }
 
-function actionNear() {
-  if (p.car) return null;
-  // A nearby shift task takes priority even when a shop action is closer.
+function availableActions() {
+  if (p.car) return [];
   for (const options of onActionNear) {
-    const a = nearest(options(), 56);
-    if (!a) continue;
-    if (shift && ['steal', 'rob'].includes(a.kind)) return null;
-    if (
-      scene &&
-      ['food', 'ammo', 'shot', 'bank', 'heal', 'job'].includes(a.kind) &&
-      scene.people.some(n => n.role === 'clerk') &&
-      !scene.people.some(n => n.role === 'clerk' && !n.dead)
-    )
-      return null;
-    return a;
+    const nearby = options().filter(a => {
+      if (dist(a, p) >= 56 || (shift && ['rob', 'steal'].includes(a.kind))) return false;
+      if (scene && ['food', 'ammo', 'shot', 'bank', 'heal', 'job'].includes(a.kind)) {
+        const staff = scene.people.filter(n => n.role === 'clerk');
+        if (staff.length && !staff.some(n => !n.dead)) return false;
+      }
+      return true;
+    });
+    if (nearby.length) return nearby.sort((a, b) => dist(p, a) - dist(p, b));
   }
-  return null;
+  return [];
+}
+function actionNear() {
+  const options = availableActions();
+  return options.length > 1
+    ? { kind: 'select', label: '行動を選ぶ（' + options.length + '件）', options }
+    : options[0] || null;
+}
+function performAction(action) {
+  for (const handle of onInteract) if (handle(action)) return;
 }
 
 function interact() {
   if (mode !== 'play') return;
+  if (atDepot()) {
+    careerEnd('返却完了', false, true);
+    return;
+  }
   if (p.car && garageFuelTarget()) {
     refuelVehicle(p.car);
     return;
   }
   const action = actionNear();
   if (!action) return;
-  for (const handle of onInteract) {
-    if (handle(action)) return;
-  }
+  if (action.kind === 'select') openLife('select', action.options);
+  else performAction(action);
 }
 
 function handleWorldAction(a) {
@@ -254,12 +273,53 @@ function handleEnterpriseKey(key) {
   return true;
 }
 
+function menuKey(e, key) {
+  const overlay = ['title', 'pause', 'dead', 'jail'].includes(mode) ? $('overlay') : $(mode + 'Overlay');
+  if (!overlay || overlay.classList.contains('hidden')) return false;
+  const items = [...overlay.querySelectorAll('button:not(:disabled)')].filter(b => b.getClientRects().length);
+  const index = items.indexOf(document.activeElement);
+  if (mode === 'map' && ['arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(key)) {
+    const loc = waypoint || position();
+    waypoint = {
+      x: clamp(loc.x + 100 * ((key === 'arrowright') - (key === 'arrowleft')), 20, WW - 20),
+      y: clamp(loc.y + 100 * ((key === 'arrowdown') - (key === 'arrowup')), 20, WH - 20)
+    };
+    drawMap(mapg, 1000, 800, true);
+    return true;
+  }
+  if (key === 'enter' || key === 'space') {
+    if (!e.repeat && items.length) {
+      if (index < 0 && mode !== 'title' && mode !== 'pause' && mode !== 'dead' && mode !== 'map')
+        items[0].focus();
+      else (items[index] || items[0]).click();
+    }
+    return true;
+  }
+  if (!['tab', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(key)) return false;
+  const backwards = e.shiftKey || key === 'arrowup' || key === 'arrowleft';
+  if (items.length)
+    items[
+      index < 0
+        ? backwards
+          ? items.length - 1
+          : 0
+        : (index + (backwards ? -1 : 1) + items.length) % items.length
+    ].focus();
+  return true;
+}
+
 addEventListener('keydown', e => {
-  let k = e.key.toLowerCase();
-  if (k === ' ') k = 'space';
-  if (['space', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'tab'].includes(k)) e.preventDefault();
-  keys.add(k);
-  if (!e.repeat) keyAction(k);
+  if (e.ctrlKey || e.altKey || e.metaKey) return;
+  const k = e.key === ' ' ? 'space' : e.key.toLowerCase();
+  if (mode !== 'play' && menuKey(e, k)) {
+    e.preventDefault();
+    return;
+  }
+  if (['space', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'tab', 'enter'].includes(k))
+    e.preventDefault();
+  if (e.repeat) return;
+  if (mode === 'play') keys.add(k);
+  keyAction(k);
 });
 
 addEventListener('keyup', e => keys.delete(e.key === ' ' ? 'space' : e.key.toLowerCase()));

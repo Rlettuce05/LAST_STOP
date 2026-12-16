@@ -357,3 +357,72 @@ test('固定シード108秒の一般交通で持続的な閉塞や車両の飛�
     assert.ok(r.peak < 30 && r.stop < 0.3 && r.long < 0.03);
   }
 });
+
+test('業務終了後は車庫で返却して初めて精算し、放置時は会社が回収する', async t => {
+  const page = await openCity(t);
+  const result = await page.evaluate(() => {
+    const b = facilities.find(b => b.type === 'taxi');
+    p.x = b.door.x;
+    p.y = b.door.y;
+    careerHire(
+      careers.find(c => c.id === 'taxi'),
+      b
+    );
+    careerStart();
+    const v = shift.vehicle;
+    p.x = v.x;
+    p.y = v.y;
+    enterExit();
+    shift.count = 1;
+    time += 120;
+    update(0.04);
+    const pending = !!shift?.returning && p.car === v && cars.includes(v) && career.shifts === 0;
+    interact();
+    const done = shift === null && p.car === null && v.stored && career.shifts === 1;
+    p.x = b.door.x;
+    p.y = b.door.y;
+    time += 480;
+    careerStart();
+    const reuse = shift.vehicle === v;
+    careerEnd('中断', true);
+    const reclaim = !!v.service && cars.includes(v) && career.strikes > 0;
+    return [pending, done, reuse, reclaim];
+  });
+  assert.deepEqual(result, [true, true, true, true]);
+});
+test('出張給油・復旧は有料で時間がかかり、予約はセーブをまたいで残る', async t => {
+  const page = await openCity(t);
+  assert.deepEqual(
+    await page.evaluate(() => {
+      const v = cars.find(o => o.owned);
+      v.fuel = 0;
+      v.hp = 0;
+      v.dead = true;
+      orderService(v, 'repair');
+      const refused = !orderService(v, 'repair');
+      saveGame();
+      init();
+      loadGame();
+      const car = cars.find(o => o.id === v.id);
+      const before = car.dead;
+      advancePassive(11);
+      orderService(car, 'fuel');
+      advancePassive(6);
+      return [before, refused, car.dead, car.hp, car.fuel, cash];
+    }),
+    [true, true, false, 65, 50, 120]
+  );
+});
+test('キーボードでメニューを移動・決定・終了し、入力が移動に残らない', async t => {
+  const page = await openCity(t);
+  await page.keyboard.down('w');
+  await page.keyboard.press('l');
+  await page.keyboard.press('Tab');
+  assert.match(await page.evaluate(() => document.activeElement.textContent), /車両/);
+  await page.keyboard.press('Enter');
+  assert.match(await page.locator('#lifeTitle').textContent(), /ロードサービス/);
+  await page.keyboard.press('Escape');
+  await page.keyboard.down('w');
+  assert.deepEqual(await page.evaluate(() => [mode, keys.size]), ['play', 0]);
+  await page.keyboard.up('w');
+});

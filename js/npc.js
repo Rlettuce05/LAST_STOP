@@ -149,7 +149,9 @@ function hurt(a, n, byPlayer = false) {
       empLog('従業員を失い、営業能力が低下した');
     }
   }
+  if (alive && a === p) p.damageAt = time;
   if (byPlayer && alive && a !== p) {
+    p.lastHit = a.dead ? 'KO' : 'HIT';
     impactFlash = 0.13;
     shake = Math.max(shake, a.dead ? 5 : 2);
   }

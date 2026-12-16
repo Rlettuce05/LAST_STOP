@@ -66,7 +66,8 @@ function updateBaseHUD() {
   let minute = (1060 + Math.floor(time * 3)) % 1440;
   $('clock').textContent =
     String(Math.floor(minute / 60)).padStart(2, '0') + ':' + String(minute % 60).padStart(2, '0');
-  $('speed').textContent = p.car ? Math.round(Math.abs(p.car.speed) * 0.36) + ' km/h' : 'ON FOOT';
+  $('speed').textContent =
+    p.car && p.car.braking ? 'BRAKE' : p.car ? Math.round(Math.abs(p.car.speed) * 0.36) + ' km/h' : 'ON FOOT';
   $('mission').querySelector('strong').textContent = mission ? mission.name : 'FREE ROAM';
   $('objective').textContent = mission
     ? mission.type === 'car'
@@ -81,14 +82,23 @@ function updateBaseHUD() {
     $('objective').textContent += ' （' + Math.round(dist(p, mission.target) / 3) + ' m）';
   let a = actionNear(),
     v = nearCar();
-  $('prompt').textContent = p.car
+  $('prompt').textContent = atDepot()
+    ? '[E] 返却・給与精算'
+    : p.car
     ? garageFuelTarget()
       ? '[E] 給油 $25 / [F] 降車'
       : '[F] 車両から降りる'
     : a
     ? '[E] ' + a.label
     : v
-    ? '[F] ' + (v.driver === 'npc' ? '車両を奪う' : v.owned ? '自分の車に乗る' : '車両に乗る')
+    ? '[F] ' +
+      (v.driver === 'npc'
+        ? '車両を奪う'
+        : canDrive(v)
+        ? v.owned
+          ? '自分の車に乗る'
+          : '貸与車に乗る'
+        : '無許可で乗る（窃盗）')
     : '';
   $('district').textContent = scene
     ? scene.b.name
@@ -225,7 +235,9 @@ function careerUI() {
       careerRanks[careerRank(c)] +
       ' / ' +
       (s
-        ? '勤務中 ' + Math.ceil((s.end - careerNow()) / 3) + '秒・' + s.count + '件'
+        ? s.returning
+          ? '返却 ' + (s.returnDue < careerNow() ? '遅延' : Math.ceil((s.returnDue - careerNow()) / 3) + '秒')
+          : '勤務中 ' + Math.ceil((s.end - careerNow()) / 3) + '秒・' + s.count + '件'
         : '次回 ' + careerTime(career.next))
     : '未就職 / [J] 職業メニュー';
   $('careerLine').textContent = text;
@@ -246,7 +258,9 @@ function careerUI() {
         : s.target.inside
         ? ' / 職場内'
         : ' / ' + Math.round(dist(pos, q) / 3) + 'm') +
-      (s.vehicle ? ' / 業務車両で停車' : '');
+      (s.vehicle && !s.returning
+        ? ' / 停車' + (s.due ? ' 残り' + Math.ceil((s.due - careerNow()) / 3) + '秒' : '')
+        : '');
   } else $('careerTaskLine').textContent = careerLocal() ? '[J] 職場・雇用メニュー' : '';
 }
 

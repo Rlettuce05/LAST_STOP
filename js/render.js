@@ -230,8 +230,10 @@ function drawCar(v) {
   rect(-4, -10, 13, 2, '#c6ccc04a');
   rect(20, -10, 5, 5, v.dead ? '#7f8580' : '#e9e2b4');
   rect(20, 5, 5, 5, v.dead ? '#7f8580' : '#e9e2b4');
-  rect(-25, -10, 4, 5, '#ba685e');
-  rect(-25, 5, 4, 5, '#ba685e');
+  rect(-25, -10, 4, 5, v.braking ? '#ff261b' : '#ba685e');
+  rect(-25, 5, 4, 5, v.braking ? '#ff261b' : '#ba685e');
+  if (v.hit && time - v.hit < 0.3) outline(-27, -15, 54, 30, '#ff815e', 3);
+  if (v.service || v.dead) txt(v.service ? 'SERVICE' : '×', 0, -22, '#ffe09d', 12, 'center', 800);
   if (v.hp < 40) {
     circ(-18, 0, 8, '#38413db0');
     circ(-24 + Math.sin(time * 6) * 4, -3, 7, '#777e7866');
@@ -263,6 +265,7 @@ function drawCar(v) {
 }
 
 function drawActor(a, player = false) {
+  if (a.onBoard) return;
   g.save();
   g.translate(a.x, a.y);
   g.rotate(a.dir || 0);
@@ -482,6 +485,15 @@ function careerDraw() {
     if (s?.target.inside && scene.b === careerSite()) marker(s.target, '#efdc80', s.label);
     return;
   }
+  if (s?.returning) {
+    g.setLineDash([8, 7]);
+    g.strokeStyle = '#f6dc8b';
+    g.lineWidth = 3;
+    g.beginPath();
+    g.arc(s.target.x, s.target.y, 65, 0, TAU);
+    g.stroke();
+    g.setLineDash([]);
+  }
   if (s) {
     let q = s.target.inside ? careerSite().door : s.target;
     marker(q, '#efdc80', 'WORK / ' + s.label);
@@ -531,6 +543,19 @@ function drawBusinessMap(ctx, w, h, large) {
 }
 
 function renderImpact() {
+  if (mode !== 'play') return;
+  if (time - p.attackAt < 0.13) txt('›', Vw / 2 + 32, Vh / 2 + 6, '#ffd77c', 24, 'center');
+  if (time - p.damageAt < 0.42)
+    txt('HP ' + Math.ceil(p.hp), Vw / 2, Vh / 2 - 45, '#ff9980', 16, 'center', 800);
+  if (impactFlash > 0)
+    txt(
+      p.lastHit,
+      mouse.active ? mouse.x : Vw / 2,
+      (mouse.active ? mouse.y : Vh / 2) - 18,
+      '#ffdd98',
+      12,
+      'center'
+    );
   if (mode === 'play' && impactFlash > 0 && mouse.active && !p.car) {
     let c = '#f0d9a4',
       x = mouse.x,

@@ -55,6 +55,7 @@ function fire(a, dir, owner, damage = 28, spread = 0) {
 
 function attack() {
   if (mode !== 'play' || p.car || p.cool > 0 || p.reload > 0) return;
+  p.attackAt = time;
   if (p.weapon === 1) {
     p.cool = 0.37;
     let a = nearest(

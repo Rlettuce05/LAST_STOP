@@ -229,6 +229,7 @@ function finishCityEvent(e, success, reason, winner = null) {
     tone('pickup');
   } else cityLog(reason, !success);
   for (let a of e.actors) {
+    a.onBoard = false;
     a.retireAt = time + (a.dead ? 16 : 5);
     a.cityKind = 'retiring';
   }
@@ -290,6 +291,7 @@ function cityInteract(e) {
     cityLog('落とし物を回収。持ち主の元へ');
     return;
   }
+  if (e.stage === 'transport') return;
   if (e.type === 'aid') e.victim.hp = 65;
   finishCityEvent(e, true, e.name + '：解決');
 }
@@ -455,6 +457,7 @@ function cityUpdate(dt) {
         let a = people.find(
           a =>
             !a.dead &&
+            !a.onBoard &&
             a !== b.source &&
             dist(a, b) < a.r + 1 &&
             !(a.faction >= 0 && a.faction === b.source.faction) &&
