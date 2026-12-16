@@ -1,8 +1,12 @@
-# LAST STOP — HARBOR CITY v0.11
+# LAST STOP — HARBOR CITY REBUILD
 
-[ゲームを開く](last_stop_city.html) ・ [変更履歴](CHANGELOG.md) ・ [実装とテストの報告](docs/v0.11-report.md)
+[ゲームを開く](last_stop_city.html) ・ [変更履歴](CHANGELOG.md) ・ [REBUILD 検証ノート](docs/rebuild.md) ・ [v0.11 の報告](docs/v0.11-report.md)
 
-`last_stop_city.html` をブラウザーで開き、Enter で街に入ります。HTML と `css/`、`js/` の相対位置を保ってください。ゲーム本体はオフラインで動き、ビルドやライブラリのインストールは不要です。
+`last_stop_city.html` をブラウザーで開き、Enter で街に入ります。HTML と `css/`、`js/`、`assets/` の相対位置を保ってください。ゲーム本体はオフラインで動き、ビルドやライブラリのインストールは不要です。
+
+## 潮待ち通り
+
+スタート地点の北西に、古い時計塔と商店が並ぶ通りがあります。小さなひし形が付く物は近づくと E で操作できます。寄り道や会話に仕事の受注は要りません。探索中は HUD を小さくし、勤務中や危険な状態で必要な情報を表示します。
 
 ## 最初の勤務
 
@@ -11,7 +15,10 @@
 | キー | 操作 |
 | --- | --- |
 | WASD、矢印 | 徒歩移動、運転 |
-| F、Space | 乗降、運転中の制動 |
+| F | 乗降 |
+| S、Space | 前進中に S で減速、Space はハンドブレーキ。車種、路面、損傷で挙動が変わります |
+| C、X | 乗車中にクラクション、ライトの切り替え |
+| V、U | 探索表示と詳細表示の切り替え、消音の切り替え |
 | E | 入退店、調べる、勤務作業、車両返却 |
 | J | 応募、出勤、優先業務、退勤 |
 | M | 地図を開く。クリックか矢印で目的地を設定 |
@@ -41,7 +48,8 @@
 ```sh
 npm install --no-save --package-lock=false playwright@1.56.1
 npx playwright install chromium
-node --test tests/city.test.cjs
+node --test --test-concurrency=1 tests/city.test.cjs tests/rebuild.test.cjs
+node tests/street-probe.cjs
 node tests/simulate.cjs simulation.json
 ```
 
