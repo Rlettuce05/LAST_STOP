@@ -498,3 +498,112 @@ test('店内の間にも住民が負傷者に駆け寄り、無報酬で救護�
     [true, true, true, true, true, true, 1, 0]
   );
 });
+
+test('スマホ全10アプリと設定をタッチとキーで操作。停止中の時間、フォーカス、音量と表示を検証', async t => {
+  const page = await street(t, { live: true, touch: true });
+  for (const [width, height] of [
+    [320, 568],
+    [568, 320],
+    [390, 844]
+  ]) {
+    await page.setViewportSize({ width, height });
+    await page.locator('#phoneButton').tap();
+    const opened = await page.evaluate(() => [mode, time]);
+    assert.equal(opened[0], 'phone');
+    const names = await page.locator('.appGrid button small').allTextContents();
+    assert.equal(names.length, 10);
+    for (const name of names) {
+      await page.getByText(name, { exact: true }).tap();
+      assert.equal(
+        await page.evaluate(() => !!phoneTab && $('apps').scrollWidth <= $('apps').clientWidth + 1),
+        true,
+        name
+      );
+      await page.locator('#phoneHome').tap();
+    }
+    assert.deepEqual(await page.evaluate(() => [mode, time]), opened);
+    await page.locator('#phoneClose').tap();
+  }
+  await page.keyboard.press('Escape');
+  await page.locator('#titleSettings').tap();
+  await page.getByText(/文字サイズ/).tap();
+  await page.getByText(/画面振動/).tap();
+  await page.getByText(/画質/).tap();
+  await page.getByText('25%', { exact: true }).tap();
+  await page.keyboard.press('Escape');
+  assert.equal(await page.evaluate(() => mode), 'pause');
+  await page.reload();
+  assert.deepEqual(
+    await page.evaluate(() => [preferences.large, preferences.shake, preferences.light, masterVolume]),
+    [true, false, true, 0.25]
+  );
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('p');
+  await page.keyboard.press('Enter');
+  assert.equal(await page.evaluate(() => phoneTab), 'map');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('p');
+  assert.deepEqual(await page.evaluate(() => [mode, keys.size, mouse.down]), ['play', 0, false]);
+});
+
+test('求人から遠い職場へ経路を引き、銀行では現地だけ入出金できる', async t => {
+  const page = await street(t);
+  await page.keyboard.press('p');
+  await page.getByText('JOBS').click();
+  await page.locator('#apps button').filter({ hasText: 'コンビニ店員' }).last().click();
+  await page.keyboard.press('m');
+  assert.deepEqual(
+    await page.evaluate(() => {
+      const target = facilities.find(b => b.name === 'DOCK MART').door;
+      return [
+        dist(target, waypoint),
+        routeCache.path.length > 60,
+        routeCache.path.every(q => cityOutdoorFree(q.x, q.y, 8))
+      ];
+    }),
+    [0, true, true]
+  );
+  await page.keyboard.press('m');
+  await page.keyboard.press('p');
+  await page.getByText('BANK', { exact: true }).click();
+  assert.equal(await page.getByText(/預ける/).count(), 0);
+  await page.getByText(/HARBOR BANK へ/).click();
+  await page.evaluate(() => {
+    Object.assign(p, waypoint);
+    update(0.02);
+  });
+  await page.keyboard.press('p');
+  await page.getByText('BANK', { exact: true }).click();
+  await page.getByText(/預ける/).click();
+  assert.deepEqual(await page.evaluate(() => [life.bank, cash]), [100, 150]);
+  await page.getByText(/引き出す/).click();
+  assert.deepEqual(await page.evaluate(() => [life.bank, cash]), [0, 250]);
+});
+
+test('連絡先から発見済みの目印で待ち合わせ、遠方から徒歩で来てメッセージが残る', async t => {
+  const page = await street(t);
+  await page.evaluate(() => {
+    init(42);
+    play();
+    const o = landmarks.find(o => o.i === 5);
+    Object.assign(p, { x: o.x, y: o.y });
+    flagNearPlaces();
+    Object.assign(life.residents['street-1'], { contact: true, met: 1, friend: 14 });
+  });
+  await page.keyboard.press('p');
+  await page.getByText('CONTACTS').click();
+  await page.locator('#apps button').filter({ hasText: '第八駐車場' }).click();
+  assert.deepEqual(
+    await page.evaluate(() => {
+      const q = waypoint,
+        start = dist(companion(), q);
+      for (let i = 0; i < 600; i++) update(0.04);
+      return [start > 480, dist(companion(), q) < 30, life.company.mode, life.unread, life.inbox.length];
+    }),
+    [true, true, 'wait', true, 1]
+  );
+  await page.keyboard.press('p');
+  await page.getByText('MESSAGES').click();
+  await page.getByText(/先に着いたら/).waitFor();
+  assert.equal(await page.evaluate(() => life.unread), false);
+});

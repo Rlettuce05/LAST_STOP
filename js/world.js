@@ -1,6 +1,6 @@
 'use strict';
 
-const BUILD_VERSION = 'REBUILD 03',
+const BUILD_VERSION = 'REBUILD 04',
   FUEL_DISTANCE = 520,
   SHIFT_NOTICE = 60,
   SHIFT_LATE = 90,
@@ -255,7 +255,7 @@ function initWorld() {
   cam.x = p.x;
   cam.y = p.y;
   mouse.active = false;
-  feed('近くに自分の車があります [F]');
+  if (hudFull) feed('近くに自分の車があります [F]');
   impactFlash = 0;
 }
 
@@ -537,22 +537,26 @@ const CELL = 32;
 
 let navCache = new WeakMap();
 
-function nav() {
-  let key = scene || buildings;
+function nav(outdoor = false) {
+  let key = outdoor ? buildings : scene || buildings;
   if (navCache.has(key)) return navCache.get(key);
-  let b = bounds(),
+  let b = outdoor ? { w: WW, h: WH } : bounds(),
     w = Math.ceil(b.w / CELL),
     h = Math.ceil(b.h / CELL),
     grid = new Uint8Array(w * h);
   for (let j = 0; j < h; j++)
-    for (let i = 0; i < w; i++) grid[j * w + i] = blocked((i + 0.5) * CELL, (j + 0.5) * CELL, 14) ? 1 : 0;
+    for (let i = 0; i < w; i++) {
+      const x = (i + 0.5) * CELL,
+        y = (j + 0.5) * CELL;
+      grid[j * w + i] = outdoor ? +!cityOutdoorFree(x, y, 14) : +blocked(x, y, 14);
+    }
   let n = { w, h, grid };
   navCache.set(key, n);
   return n;
 }
 
-function findPath(a, b) {
-  let { w, h, grid } = nav();
+function findPath(a, b, outdoor = false) {
+  let { w, h, grid } = nav(outdoor);
   const near = q => {
     let x = clamp(Math.floor(q.x / CELL), 0, w - 1),
       y = clamp(Math.floor(q.y / CELL), 0, h - 1),
@@ -578,7 +582,7 @@ function findPath(a, b) {
   let open = [s],
     score = i => cost[i] + Math.abs((i % w) - tx) + Math.abs(Math.floor(i / w) - ty),
     steps = 0;
-  while (open.length && steps++ < 3500) {
+  while (open.length && steps++ < w * h) {
     let bi = 0;
     for (let k = 1; k < open.length; k++) if (score(open[k]) < score(open[bi])) bi = k;
     let id = open[bi];

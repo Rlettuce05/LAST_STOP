@@ -490,8 +490,9 @@ function empRender() {
         (r ? ' / ' + r.name : ' / 売却中') +
         (careerAt(b) ? ' / 購入' : ' / 現地へ'),
       () => {
-        if (careerAt(b)) empBuy(i);
-        else {
+        if (careerAt(b)) {
+          if (confirm(b.name + ' を $' + empPrice(i) + ' で購入しますか？')) empBuy(i);
+        } else {
           waypoint = { ...b.door };
           empClose();
         }
@@ -512,7 +513,10 @@ function empRender() {
   else {
     btn(
       '融資 $' + Math.min(500, Math.max(0, creditLimit() - emp.loan)),
-      () => empLoan(Math.min(500, Math.max(0, creditLimit() - emp.loan))),
+      () => {
+        const amount = Math.min(500, Math.max(0, creditLimit() - emp.loan));
+        if (confirm('日次利息2%で $' + amount + ' 借りますか？')) empLoan(amount);
+      },
       !!emp.defaults || wanted > 0 || !!life.casePoints || !!career.debt || emp.loan >= creditLimit()
     );
     btn('繰上返済 $100', () => empRepay(100), !emp.loan || !cash);

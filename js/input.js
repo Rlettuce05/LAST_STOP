@@ -392,12 +392,13 @@ for (let b of document.querySelectorAll('[data-key]')) {
   b.addEventListener('touchstart', e => e.preventDefault(), { passive: false });
   b.addEventListener('pointerdown', e => {
     e.preventDefault();
+    if (mode !== 'play') return;
     b.setPointerCapture(e.pointerId);
     keys.add(k);
     keyAction(k);
     if (k === 'fire' && !p.car) {
       let a = nearest(
-        worldPeople().filter(a => !a.dead),
+        worldPeople().filter(a => !a.dead && !a.onBoard),
         240
       );
       if (a) {

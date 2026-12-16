@@ -140,7 +140,7 @@ function drawPlaces() {
       q = quarterAt(i);
     if (i === 0) continue;
     const dx = (hours - 12) * 2.7;
-    if (hours >= 5 && hours < 19) {
+    if (!preferences.light && hours >= 5 && hours < 19) {
       const x = b.x,
         y = b.y + b.h;
       poly(
@@ -160,7 +160,7 @@ function drawPlaces() {
         if (!b.type && (k + i) % 3 === 0) continue;
         rect(b.x + 8 + k * 31, b.y + b.h - 12, 22, 7, q.lamp);
       }
-      if (b.type) glow(b.door.x, b.door.y - 19, 54, '#ffcf714f');
+      if (b.type && !preferences.light) glow(b.door.x, b.door.y - 19, 54, '#ffcf714f');
     }
     if (!open) {
       rect(b.x + 1, b.y + b.h - 40, b.w - 2, 48, '#3340439a');

@@ -309,7 +309,7 @@ function renderLife(tab, target) {
     button(
       '持ち家を購入 $1200（住居費軽減）',
       () => {
-        if (pay(1200)) {
+        if (!life.home && confirm('住居を $1200 で購入しますか？') && pay(1200)) {
           life.home = 1;
           journal('持ち家を購入');
         }

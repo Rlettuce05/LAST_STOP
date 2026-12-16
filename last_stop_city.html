@@ -6,6 +6,7 @@
     <title>LAST STOP — HARBOR CITY</title>
     <link rel="stylesheet" href="css/city.css" />
     <link rel="stylesheet" href="css/explore.css" />
+    <link rel="stylesheet" href="css/phone.css" />
   </head>
   <body>
     <canvas id="game"></canvas>
@@ -164,6 +165,7 @@
       <div id="prompt"></div>
       <div id="streetStatus" aria-live="polite"></div>
       <div class="street-tools">
+        <button id="phoneButton" type="button">スマホ [P]</button>
         <button id="hudToggle" type="button" aria-pressed="false">詳細 [V]</button>
         <button id="soundToggle" type="button" aria-pressed="false">音声 [U]</button>
         <button id="hornButton" type="button" data-key="c">クラクション</button>
@@ -218,21 +220,35 @@
       </div>
     </div>
 
-    <div id="overlay">
+    <div id="phoneOverlay" class="hidden" role="dialog" aria-modal="true" aria-labelledby="phoneTitle">
+      <section id="phone">
+        <header><span id="phoneClock"></span><span>時間停止中</span></header>
+        <h2 id="phoneTitle"></h2>
+        <div id="apps"></div>
+        <footer>
+          <button id="phoneHome" type="button">ホーム</button>
+          <button id="phoneClose" type="button">閉じる</button>
+        </footer>
+      </section>
+    </div>
+
+    <div id="overlay" class="welcome">
       <div class="modal">
-        <div class="eyebrow" id="otag">OPEN WORLD / PLAYABLE BUILD</div>
+        <div class="eyebrow" id="otag">LAST STOP　 /　 REBUILD</div>
         <h1 id="otitle">
           HARBOR
           <br />
           CITY.
         </h1>
         <p id="otext">
-          港湾都市の一日。車を走らせ、仕事を受ける。街では突発事件と三つのギャングの抗争が起こります。介入するか、見過ごすか。街の勢力図は変わり続けます。地図のHQマーカーからギャングに加入できます。Jキーで就職、Tキーで住民との会話、Lキーで生活と資産、Hキーで出頭できます。抗争は街の景気と人間関係にも影響します。Bキーで事業経営・融資・成長目標を確認できます。
+          夕方5時40分。潮待ち通りに、もうすぐ鐘が鳴る。
         </p>
         <p class="muted">矢印・Tab で選択 / Enter で決定 / K で保存</p>
         <div class="buttons">
-          <button id="start" type="button">街に入る</button>
-          <button class="secondary" id="reset" type="button">新規ゲーム</button>
+          <button id="start" type="button">新しく始める</button>
+          <button class="secondary" id="reset" type="button" hidden>新しく始める</button>
+          <button class="secondary" id="titleSettings" type="button">設定</button>
+          <button class="secondary" id="titleHelp" type="button">操作方法</button>
         </div>
       </div>
     </div>
@@ -241,7 +257,7 @@
       <canvas id="map" width="1000" height="800"></canvas>
       <button id="mapClose" type="button">閉じる [M]</button>
       <div id="maplegend">
-        黄色：仕事　緑：店舗　青：警察　赤：抗争　水色：事件　色枠：縄張り　HQ：組織拠点　◆：組織の依頼　WORK：職務　白：現在地　クリックで目的地設定
+        水色の線：徒歩経路　薄緑：同行者　黄色：仕事　緑：店舗　青：警察　赤：抗争　水色：事件　色枠：縄張り　HQ：組織拠点　◆：組織の依頼　WORK：職務　白：現在地　クリックで目的地設定
       </div>
     </div>
 
@@ -318,6 +334,7 @@
     <script src="js/place-art.js"></script>
     <script src="js/sound.js"></script>
     <script src="js/street-art.js"></script>
+    <script src="js/phone.js"></script>
     <script src="js/render.js"></script>
     <script src="js/ui.js"></script>
     <script src="js/save.js"></script>

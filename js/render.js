@@ -45,7 +45,7 @@ function poly(points, c) {
 function resize() {
   Vw = innerWidth;
   Vh = innerHeight;
-  dpr = Math.min(devicePixelRatio || 1, 2);
+  dpr = Math.min(devicePixelRatio || 1, preferences.light ? 1 : 2);
   canvas.width = Math.round(Vw * dpr);
   canvas.height = Math.round(Vh * dpr);
   zoom = clamp(Math.min(Vw / 1050, Vh / 680), 0.55, 1.35);
@@ -373,7 +373,7 @@ function drawMap(ctx, w, h, large) {
       ctx.lineWidth = 1.6;
       ctx.beginPath();
       ctx.moveTo(pos.x * scale, pos.y * scale);
-      ctx.lineTo(routeTarget.x * scale, routeTarget.y * scale);
+      for (const point of guidance(pos, routeTarget)) ctx.lineTo(point.x * scale, point.y * scale);
       ctx.stroke();
       ctx.restore();
     }
@@ -446,6 +446,17 @@ function drawMap(ctx, w, h, large) {
     circ(x, y, 5, !state.open ? '#b49383' : b.type === 'job' ? '#f5b942' : '#4ade80', ctx);
     txt(b.name + (state.open ? '' : ' ・ ' + state.label), x, y - 9, '#e6eef4', 10, 'center', 700, ctx);
   }
+  const routeTarget = waypoint || mission?.target || (shift && !shift.target.inside ? shift.target : null);
+  if (routeTarget) {
+    ctx.save();
+    ctx.strokeStyle = '#75dded';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(pos.x * sx, pos.y * sy);
+    for (const point of guidance(pos, routeTarget)) ctx.lineTo(point.x * sx, point.y * sy);
+    ctx.stroke();
+    ctx.restore();
+  }
   cityMap(ctx, w, h, true);
   drawLandmarks(ctx, w, h);
   const ally = companion();
@@ -477,9 +488,17 @@ function renderWorld() {
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
   rect(0, 0, Vw, Vh, '#182427');
   g.save();
+  const sway = preferences.shake && shake;
+  const preview =
+    mode === 'title' &&
+    !scene &&
+    preferences.shake &&
+    !matchMedia('(prefers-reduced-motion: reduce)').matches;
   g.translate(
-    Vw / 2 + (shake ? (Math.random() * 2 - 1) * shake : 0),
-    Vh / 2 + (shake ? (Math.random() * 2 - 1) * shake : 0)
+    Vw / 2 +
+      (preview ? 42 * Math.sin(performance.now() / 6200) : 0) +
+      (sway ? (Math.random() * 2 - 1) * shake : 0),
+    Vh / 2 + (sway ? (Math.random() * 2 - 1) * shake : 0)
   );
   g.scale(zoom, zoom);
   g.translate(-cam.x, -cam.y);
@@ -542,10 +561,11 @@ function renderWorld() {
   if (!p.car) drawActor(p, true);
   if (!scene) drawStreetVoices();
   for (let q of bullets) line(q.px, q.py, q.x, q.y, '#f6db9d', 1.8);
-  for (let f of fx) {
-    g.globalAlpha = clamp(f.life / f.max, 0, 1);
-    circ(f.x, f.y, 2, f.c);
-  }
+  if (!preferences.light)
+    for (let f of fx) {
+      g.globalAlpha = clamp(f.life / f.max, 0, 1);
+      circ(f.x, f.y, 2, f.c);
+    }
   g.globalAlpha = 1;
   g.restore();
   if (!scene) {

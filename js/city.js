@@ -16,13 +16,14 @@ const onUpdate = [
   pedestrianTick,
   updateWorld,
   streetTick,
+  phoneTick,
   visitDistrict,
   flagNearPlaces
 ];
 
 const onRender = [renderWorld, renderImpact];
 
-const onKey = [streetKey, handleEnterpriseKey, handleLifeKey, handleGameKey];
+const onKey = [phoneKey, streetKey, handleEnterpriseKey, handleLifeKey, handleGameKey];
 
 const onActionNear = [careerOptions, worldOptions];
 
@@ -92,6 +93,8 @@ function play() {
   if (mode === 'dead') respawn();
   mode = 'play';
   $('overlay').classList.add('hidden');
+  $('overlay').classList.remove('welcome');
+  $('reset').hidden = false;
   updateUI();
 }
 
@@ -104,10 +107,12 @@ function pause() {
   } else if (mode === 'pause') play();
 }
 
+readPreferences();
 init();
 
 if (loadGame()) {
-  $('start').textContent = 'セーブから再開';
+  $('start').textContent = '続きから';
+  $('reset').hidden = false;
   $('otext').textContent = '街の時間と進行状況を復元しました。';
 }
 

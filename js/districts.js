@@ -245,7 +245,7 @@ function renderDistricts(head, text, btn) {
       '中古車を購入 $320 / HP 72・燃料60%',
       () => {
         const q = cityPoint(blocks[here]);
-        if (!cars.some(v => dist(v, q) < 52) && pay(320)) {
+        if (!cars.some(v => dist(v, q) < 52) && confirm('中古車を $320 で購入しますか？') && pay(320)) {
           const v = vehicle(q.x, q.y, 0, choose(carColors));
           Object.assign(v, { hp: 72, fuel: 60, owned: true, owner: 'player' });
           cars.push(v);

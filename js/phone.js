@@ -1,0 +1,564 @@
+'use strict';
+
+const preferences = { light: false, large: false, shake: true, volume: 70 };
+const phoneApps = {
+  map: ['MAP', '地図', 'M12 20s7-7 7-12a7 7 0 1 0-14 0c0 5 7 12 7 12 M9 8a3 3 0 1 0 6 0a3 3 0 1 0 -6 0'],
+  contacts: ['CONTACTS', '連絡先', 'M8 7a4 4 0 1 0 8 0a4 4 0 1 0 -8 0 M4 21v-2a8 6 0 0 1 16 0v2Z'],
+  messages: ['MESSAGES', 'メッセージ', 'M3 5h18v12H9l-6 4Z M7 9h10M7 13h6'],
+  news: ['CITY NEWS', '街のニュース', 'M3 4h15v15H5q-2 0-2-2Z M18 19q3 0 3-3V8h-3M7 8h7M7 12h7M7 16h4'],
+  jobs: ['JOBS', '仕事', 'M3 7h18v13H3Z M8 7V4h8v3 M3 12h18 M12 11v3'],
+  bank: ['BANK', '銀行', 'M2 8l10-5 10 5Z M5 11v6M12 11v6M19 11v6 M3 20h18'],
+  market: ['MARKET', '市場', 'M3 10l2-6h14l2 6M3 10q3 4 6 0q3 4 6 0q3 4 6 0M5 13v7h14v-7M10 20v-5h4v5'],
+  business: ['BUSINESS', '経営', 'M4 3v17h17 M8 15l4-6 3 3 6-8 M16 4h5v5'],
+  radio: ['RADIO', 'ラジオ', 'M4 8h16v12H4ZM5 8l13-6M7 14a3 3 0 1 0 6 0a3 3 0 1 0-6 0 M16 12h1 M16 16h1'],
+  settings: [
+    'SETTINGS',
+    '設定',
+    'M4 6h7m4 0h5 M4 12h2m4 0h10M4 18h9m4 0h3M11 4h4v4h-4ZM6 10h4v4H6ZM13 16h4v4h-4Z'
+  ]
+};
+let phoneReturn = 'play',
+  phoneTab = '',
+  phoneFocus = null;
+
+function readPreferences() {
+  try {
+    const saved = JSON.parse(localStorage.getItem('harbor-settings') || '{}');
+    for (const key of ['light', 'large', 'shake'])
+      if (typeof saved[key] === 'boolean') preferences[key] = saved[key];
+    if (Number.isFinite(saved.volume)) preferences.volume = clamp(saved.volume, 0, 100);
+  } catch {}
+  masterVolume = preferences.volume / 100;
+  document.body.classList.toggle('largeText', preferences.large);
+  resize();
+}
+function adjustSetting(key, value) {
+  if (key === 'hud') hudFull = !hudFull;
+  else if (key === 'sound') {
+    soundEnabled = !soundEnabled;
+    if (soundEnabled) unlockAudio();
+    else silenceMotor();
+  } else preferences[key] = value ?? !preferences[key];
+  try {
+    localStorage.setItem('harbor-settings', JSON.stringify(preferences));
+    localStorage.setItem('harbor-sound', soundEnabled ? 'on' : 'off');
+    localStorage.setItem('harbor-full-hud', hudFull ? 'yes' : 'no');
+  } catch {}
+  masterVolume = preferences.volume / 100;
+  document.body.classList.toggle('largeText', preferences.large);
+  if (key === 'light') resize();
+  if (key === 'volume' || key === 'sound') tone('notice');
+  const index = [...$('apps').children].indexOf(document.activeElement);
+  phoneScreen('settings');
+  $('apps').children[index]?.focus();
+}
+
+function openPhone(app = '') {
+  if (!['play', 'title', 'pause'].includes(mode)) return;
+  phoneReturn = mode;
+  phoneFocus = document.activeElement;
+  mode = 'phone';
+  keys.clear();
+  mouse.down = false;
+  mouse.active = false;
+  $('phoneOverlay').classList.remove('hidden');
+  $('overlay').inert = true;
+  $('hud').inert = true;
+  phoneScreen(app);
+}
+function closePhone() {
+  if (mode !== 'phone') return;
+  $('phoneOverlay').classList.add('hidden');
+  $('overlay').inert = false;
+  $('hud').inert = false;
+  keys.clear();
+  mouse.down = false;
+  mouse.active = false;
+  mode = phoneReturn;
+  if (mode !== 'play') phoneFocus?.focus();
+  else document.activeElement?.blur();
+  updateUI();
+}
+function phoneKey(key) {
+  if (mode === 'phone') {
+    if (key === 'escape' && phoneTab && phoneReturn === 'play') phoneScreen('');
+    else if (['p', 'escape'].includes(key)) closePhone();
+    return true;
+  }
+  if (key !== 'p' || mode !== 'play') return false;
+  openPhone();
+  return true;
+}
+
+function phoneScreen(app) {
+  phoneTab = app;
+  const body = $('apps'),
+    home = !app;
+  body.replaceChildren();
+  body.classList.toggle('appGrid', home);
+  $('phoneHome').hidden = home || phoneReturn !== 'play';
+  $('phoneTitle').textContent = home ? 'HARBOR CITY' : phoneApps[app]?.[1] || '操作方法';
+  $('phoneClock').textContent = careerTime(careerNow());
+  const text = (value, tag = 'p') => {
+    const el = document.createElement(tag);
+    el.textContent = value;
+    body.append(el);
+    return el;
+  };
+  const button = (value, fn, off = false) => {
+    const b = text(value, 'button');
+    b.disabled = off;
+    b.onclick = fn;
+    return b;
+  };
+  const go = (value, q) =>
+    button(value, () => {
+      waypoint = { x: q.x, y: q.y };
+      closePhone();
+      feed('案内開始　' + value);
+    });
+  const leave = fn => () => {
+    closePhone();
+    fn();
+  };
+  const head = value => text(value, 'h3');
+  const openEmp = tab => {
+    empOpen();
+    empTab = tab;
+    empRender();
+  };
+  if (home) {
+    for (const [id, [name, label, icon]] of Object.entries(phoneApps)) {
+      const b = button(label, () => phoneScreen(id));
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('viewBox', '0 0 24 24');
+      svg.setAttribute('aria-hidden', 'true');
+      const line = document.createElementNS(svg.namespaceURI, 'path');
+      line.setAttribute('d', icon);
+      svg.append(line);
+      b.prepend(svg);
+      b.append(Object.assign(document.createElement('small'), { textContent: name }));
+      if (id === 'messages' && (life.offers.length || life.unread)) b.classList.add('newMail');
+    }
+  } else if (app === 'settings') {
+    button('文字サイズ　' + (preferences.large ? '大' : '標準'), () => adjustSetting('large'));
+    button('画面振動　' + (preferences.shake ? 'あり' : 'なし'), () => adjustSetting('shake'));
+    button('画質　' + (preferences.light ? '軽量' : '標準'), () => adjustSetting('light'));
+    button('情報表示　' + (hudFull ? '常時' : '状況に応じて'), () => adjustSetting('hud'));
+    button('音声　' + (soundEnabled ? 'オン' : 'オフ'), () => adjustSetting('sound'));
+    head('音量　' + preferences.volume + '%');
+    for (const n of [0, 25, 50, 70, 100])
+      button(n + '%', () => adjustSetting('volume', n)).className = 'volume';
+    if (phoneReturn === 'play') button('操作方法', () => phoneScreen('help'));
+  } else if (app === 'help') {
+    head('街を歩く');
+    text('WASD または矢印で移動　Shift で走る　E で調べる・入店　T で会話や同行');
+    text('F で乗り降り　W で加速　S で後退　A / D でハンドル　Space でブレーキ　C でホーン　X でライト');
+    head('暮らし');
+    text('P スマホ　M 地図　J 仕事　B 経営　L 生活・資産　H 出頭');
+    text('V 表示切替　U 音声　K 保存　Esc ポーズ・戻る');
+    text('Tab・矢印で選択、Enter で決定。メニュー中は時間が止まります。');
+  } else phoneContent(app, { text, head, button, go, leave, openEmp });
+  body.scrollTop = 0;
+  (body.querySelector('button:not(:disabled)') || $('phoneClose')).focus({ preventScroll: true });
+}
+
+$('phoneButton').onclick = () => openPhone();
+$('phoneHome').onclick = () => phoneScreen('');
+$('phoneClose').onclick = closePhone;
+$('titleSettings').onclick = () => openPhone('settings');
+$('titleHelp').onclick = () => openPhone('help');
+
+function phoneContent(app, { text, head, button, go, leave, openEmp }) {
+  const i = blockId(position()),
+    q = quarterAt(i),
+    bank = facilities.find(b => b.type === 'bank');
+  const spots = landmarks.filter(o => life.street.discoveries.includes('seen-' + o.i));
+  const refresh = () => phoneScreen(app);
+  switch (app) {
+    case 'map': {
+      head(q.name + ' ・ ' + areaName(i));
+      button('全体地図を開く [M]', leave(toggleMap));
+      if (waypoint)
+        button('案内を終了', () => {
+          waypoint = null;
+          refresh();
+        });
+      head('見つけた目印　' + spots.length + ' / ' + landmarks.length);
+      for (const o of spots) go(o.name, o);
+      head('訪れた街区の施設');
+      for (const b of facilities.filter(b => life.visits.includes(blockId(b.door)))) {
+        const state = doorState(b);
+        go(
+          b.name +
+            '　' +
+            (state.open ? '営業中' : state.label) +
+            '　' +
+            Math.round(dist(position(), b.door) / 3) +
+            'm',
+          b.door
+        );
+      }
+      break;
+    }
+    case 'contacts': {
+      const contacts = Object.entries(life.residents).filter(([, r]) => r.contact);
+      if (!contacts.length) text('通りで住民に話しかけ、挨拶したら連絡先を交換できます。 [T]');
+      for (const [id, r] of contacts) {
+        head(r.name + ' ・ ' + relationship(r));
+        text(r.job + '　' + quarterAt(r.block).name);
+        const a = people.find(a => a.residentId === id && !a.dead);
+        if (!a) {
+          text(r.dead ? '故人' : '現在連絡が取れません');
+          continue;
+        }
+        if (r.memories.length) text('D' + r.memories[0].day + '　' + r.memories[0].text);
+        button(
+          '電話する',
+          leave(() => openLife('social', a)),
+          !!a.panic
+        );
+        go('現在地を地図に記す', a);
+        if (companion() || r.friend < 0 || a.panic) continue;
+        head('待ち合わせに誘う');
+        if (!spots.length) text('街で目印を見つけると、ここから誘えます。');
+        for (const spot of spots)
+          button(spot.name, () => {
+            const target = { x: spot.x, y: spot.y };
+            if (!inviteResident(a, target)) return;
+            waypoint = { ...target };
+            messageFrom(r.name, spot.name + 'で会おう。先に着いたら待ってるね。');
+            closePhone();
+          });
+      }
+      break;
+    }
+    case 'messages':
+      life.unread = false;
+      if (life.offers.length) {
+        head('返事待ち');
+        for (const o of life.offers) {
+          text(o.title + '　D' + (o.due + 1) + 'まで');
+          text(o.detail);
+          button(
+            o.choice + (o.cost ? ' $' + o.cost : ''),
+            () => {
+              if (o.cost && !confirm(o.choice + ' に $' + o.cost + ' 支払いますか？')) return;
+              resolveOffer(o, true);
+              refresh();
+            },
+            cash < o.cost
+          );
+          button('見送る', () => {
+            resolveOffer(o, false);
+            refresh();
+          });
+        }
+      }
+      if (careerDef()) {
+        head(careerSite().name);
+        text(
+          shift
+            ? shift.label
+            : '次の出勤　' + careerTime(Math.max(careerNow(), career.next, progress().nextWork || 0))
+        );
+        go('職場への案内', careerSite().door);
+      }
+      if (member >= 0) {
+        head(gangs[member].name);
+        go(gangTask ? '依頼を確認　拠点へ' : '集会所へ', gangHQ[member]);
+      }
+      if (!life.offers.length && !careerDef() && member < 0 && !life.inbox?.length)
+        text('まだ連絡はありません。勤務先や知り合いからの連絡が届きます。');
+      for (const m of life.inbox || []) {
+        head(m.name + '　' + careerTime(m.at));
+        text(m.body);
+      }
+      break;
+    case 'news':
+      head(q.name + '　地域通信');
+      text(districts[i % 5].special + '　需要指数 ' + demandIndex(i, dayNow()));
+      for (const e of cityEvents)
+        go(
+          quarterAt(e.block).name + ' ・ ' + e.name + '　残り' + Math.ceil(e.remaining) + '秒',
+          eventPosition(e)
+        );
+      for (const project of life.projects)
+        text('D' + (project.day + 1) + '　' + areaName(project.i) + ' 復興予定');
+      for (const item of eventLog) text(item.s);
+      for (const e of life.incidents.slice(0, 5))
+        text('D' + (e.day + 1) + '　' + areaName(e.i) + '　' + e.label);
+      button(
+        '地区の推移を見る',
+        leave(() => openEmp('district'))
+      );
+      break;
+    case 'jobs':
+      if (careerDef()) {
+        head(careerDef().name + ' ・ ' + careerSite().name);
+        text(
+          shift
+            ? shift.label + '　終業 ' + careerTime(shift.end)
+            : '次の出勤　' + careerTime(Math.max(careerNow(), career.next, progress().nextWork || 0))
+        );
+        go('職場へ', careerSite().door);
+      }
+      button('応募・出退勤 [J]', leave(careerOpen));
+      if (life.slips?.length) {
+        head('給与・利益明細');
+        for (const s of life.slips)
+          text(
+            careerTime(s.at) +
+              '　' +
+              facilities[s.site].name +
+              '　' +
+              s.count +
+              '件　$' +
+              s.pay +
+              '　' +
+              s.reason
+          );
+      }
+      head('求人　現地で応募');
+      for (const c of careers.filter(c => !c.investment))
+        for (const site of facilities.filter(b => b.type === c.site)) {
+          const d = blockId(site.door);
+          text(site.name + '　' + quarterAt(d).name + '　賃金指数 ' + districts[d % 5].wage);
+          go(c.name + '　基本 $' + c.rate + '/時' + (careerEligible(c) ? '' : '　応募制限あり'), site.door);
+        }
+      break;
+    case 'bank': {
+      head('現金 $' + cash + '　預金 $' + life.bank);
+      text('事業融資 $' + emp.loan + '　限度額 $' + creditLimit() + '　日次利息 2%');
+      text('生活費の未払い $' + career.debt);
+      if (!careerAt(bank)) {
+        text('入出金・借入・返済は銀行の前か窓口でご利用ください。');
+        go(bank.name + ' へ', bank.door);
+        break;
+      }
+      button(
+        '預ける $100',
+        () => {
+          if (pay(100)) life.bank += 100;
+          refresh();
+        },
+        cash < 100
+      );
+      button(
+        '引き出す $100',
+        () => {
+          if (life.bank >= 100) {
+            cash += 100;
+            life.bank -= 100;
+          }
+          refresh();
+        },
+        life.bank < 100
+      );
+      const loan = Math.min(500, creditLimit() - emp.loan);
+      if (loan > 0)
+        button(
+          '融資を受ける $' + loan,
+          () => {
+            if (confirm('日次利息2%で $' + loan + ' 借りますか？')) empLoan(loan);
+            refresh();
+          },
+          !!(emp.defaults || wanted || life.casePoints || career.debt)
+        );
+      else text('新規の借入には追加の信用が必要です。');
+      button(
+        '返済 $' + Math.min(100, emp.loan, cash),
+        () => {
+          empRepay(100);
+          refresh();
+        },
+        !emp.loan || !cash
+      );
+      break;
+    }
+    case 'market': {
+      head('中古車　$320');
+      text('所有車 ' + cars.filter(v => v.owned).length + '台　地区ごとの引き渡し');
+      if (i % 5 === 3)
+        button(
+          '中古車を確認',
+          leave(() => openEmp('district'))
+        );
+      else go('整備地区へ', cityPoint(blocks[i - (i % 5) + 3]));
+      button(
+        '所有車の売却・整備',
+        leave(() => openLife('fleet'))
+      );
+      const home = facilities.find(b => b.type === 'home');
+      head(life.home ? '自宅' : '住宅　$1200');
+      if (careerAt(home)) {
+        if (!life.home)
+          button(
+            '購入手続き',
+            leave(() => openLife())
+          );
+        else
+          button('自宅を売却 $660', () => {
+            if (life.home && confirm('自宅を売却して賃貸に戻りますか？')) {
+              life.home = 0;
+              cash += 660;
+              journal('自宅を売却して賃貸に戻った');
+              refresh();
+            }
+          });
+      } else go('住宅へ', home.door);
+      head('売り出し中の事業');
+      facilities.forEach((b, j) => {
+        if (!enterpriseTypes[b.type] || empAt(j)) return;
+        if (careerAt(b))
+          button(
+            b.name + ' の取得条件を見る',
+            leave(() => openEmp('business'))
+          );
+        else go(b.name + '　$' + empPrice(j), b.door);
+      });
+      break;
+    }
+    case 'business':
+      head('純資産 $' + empNet());
+      for (const a of emp.assets) {
+        head(facilities[a.i].name + '　Lv.' + a.level);
+        text(
+          'スタッフ ' +
+            a.staff +
+            '人　士気 ' +
+            Math.round(a.morale) +
+            '　前日利益 $' +
+            a.last +
+            '　予測 $' +
+            empForecast(a).net
+        );
+        go('店舗へ', facilities[a.i].door);
+      }
+      if (!emp.assets.length) button('事業を探す', () => phoneScreen('market'));
+      button(
+        '雇用・設備・売却 [B]',
+        leave(() => openEmp('business'))
+      );
+      button(
+        '相談と営業記録',
+        leave(() => openEmp('strategy'))
+      );
+      break;
+    case 'radio':
+      head('港の放送局');
+      ['切る', '波止場 FM', '夜勤便 AM'].forEach((name, n) =>
+        button((life.street.station === n ? '●　' : '') + name, () => {
+          life.street.station = n;
+          life.street.airAt = time;
+          refresh();
+        })
+      );
+      text(life.street.station ? radioStory() : '放送を選ぶと音楽と街の便りが流れます。');
+      if (!soundEnabled || !masterVolume) text('音量設定で消音中です。');
+      break;
+  }
+}
+
+function messageFrom(name, body) {
+  life.inbox = [{ name, body, at: careerNow() }, ...(life.inbox || [])].slice(0, 18);
+  life.unread = true;
+  feed(name + ' からメッセージ [P]');
+  tone('notice');
+}
+function radioStory() {
+  const phase = Math.floor(time / 26),
+    i = blockId(position()),
+    station = life.street.station;
+  const jam = cars.find(v => v.traffic && v.stopped > 3);
+  const topics = [
+    eventLog[0]?.s || '旧客船の時計塔、今夜も時を刻みます。',
+    jam ? quarterAt(blockId(jam)).name + ' で渋滞。ゆっくりどうぞ。' : '幹線道路は順調に流れています。',
+    isEvening() ? '夜更け食堂から、夜勤のみんなに温かい一皿を。' : '潮待ち通りの塩サイダー、好評発売中。',
+    'お便り「' + (station === 1 ? '観覧車がまた回る日を待っています」' : '夜の配達にはこの曲がぴったり」'),
+    quarterAt(i).name + ' では ' + districts[i % 5].special + ' に注目です。',
+    isEvening()
+      ? '港の天気。夜明けまで海からの風が続きます。'
+      : '晴れ間が広がる予報です。海沿いは風にご注意を。'
+  ];
+  return topics[(phase + station) % topics.length];
+}
+function phoneTick() {
+  const st = life.street;
+  if (st.station && !(st.airAt > time)) {
+    st.airAt = time + 26;
+    st.caption = radioStory();
+    tone('discover');
+  }
+  if (!(st.contactAt > time)) {
+    st.contactAt = time + 35;
+    const a = people.find(
+      a =>
+        a.residentId &&
+        !a.dead &&
+        !a.panic &&
+        companion() !== a &&
+        life.residents[a.residentId].contact &&
+        life.residents[a.residentId].friend >= 0 &&
+        life.residents[a.residentId].wrote !== dayNow()
+    );
+    if (a) {
+      const r = life.residents[a.residentId],
+        profile = localById.get(a.residentId);
+      r.wrote = dayNow();
+      messageFrom(
+        r.name,
+        profile?.place
+          ? isEvening()
+            ? profile.night
+            : profile.day
+          : quarterAt(blockId(a)).name +
+              ' にいるよ。' +
+              (isEvening() ? '夜の散歩はどう？' : '休憩に付き合わない？')
+      );
+    }
+  }
+}
+
+let routeCache = null;
+function guidance(start, target) {
+  const key = [Math.floor(start.x / CELL), Math.floor(start.y / CELL), target.x, target.y].join('/');
+  if (key !== routeCache?.key) {
+    const path = findPath(start, target, true);
+    if (cityOutdoorFree(target.x, target.y, 8)) path.push({ x: target.x, y: target.y });
+    routeCache = { key, path };
+  }
+  return routeCache.path;
+}
+
+let lastWarning = '';
+function urgentDeadline() {
+  const now = careerNow(),
+    deadlines = [];
+  if (shift) {
+    const due = shift.returning ? shift.returnDue : shift.due || shift.end;
+    if (Number.isFinite(due))
+      deadlines.push({
+        at: due / 3,
+        label: shift.returning ? '車両返却' : shift.label,
+        left: (due - now) / 3
+      });
+  }
+  if (gangTask)
+    deadlines.push({
+      at: Math.round(time + gangTask.remaining),
+      label: '組織の依頼',
+      left: gangTask.remaining
+    });
+  const alert = deadlines.filter(d => d.left >= 0 && d.left <= 12).sort((a, b) => a.left - b.left)[0];
+  if (!alert) {
+    lastWarning = '';
+    return '';
+  }
+  const key = alert.label + alert.at;
+  if (mode === 'play' && key !== lastWarning) {
+    lastWarning = key;
+    tone('notice');
+  }
+  return alert.label + 'まで ' + Math.ceil(alert.left) + '秒';
+}

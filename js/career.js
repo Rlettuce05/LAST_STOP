@@ -915,6 +915,7 @@ function recordShift({ site, bad, count, reason, pay }) {
   if (life.residents[id])
     remember(id, bad ? '勤務を中断した' : '一緒に勤務した', bad ? -8 : Math.min(12, count * 2));
   journal(reason + ' / ' + pay + 'ドル');
+  life.slips = [{ site, at: careerNow(), pay, count, reason }, ...(life.slips || [])].slice(0, 12);
 }
 
 function startWorkChallenge(c, s) {

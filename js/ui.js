@@ -325,6 +325,7 @@ function cityUI() {
 }
 
 function showOverlay(tag, title, body, label) {
+  $('titleSettings').hidden = $('titleHelp').hidden = mode !== 'pause';
   $('otag').textContent = tag;
   $('otitle').textContent = title;
   $('otext').textContent = body;
@@ -530,7 +531,16 @@ function updateStreetHud() {
     status.push(
       $('speed').textContent + '　燃料 ' + $('carFuel').textContent + '　車体 ' + $('carHp').textContent
     );
-  if (life.street.station) status.push(life.street.station === 1 ? '♫ 波止場 FM' : '♫ 夜勤便 AM');
+  if (waypoint) status.push('案内　' + Math.round(dist(position(), waypoint) / 3) + 'm');
+  const deadline = urgentDeadline();
+  if (deadline) status.unshift(deadline);
+  if (life.street.station) {
+    const st = life.street;
+    status.push(
+      (st.station === 1 ? '♫ 波止場 FM' : '♫ 夜勤便 AM') +
+        (!deadline && st.caption && st.airAt - time > 19 ? '　' + st.caption : '')
+    );
+  }
   $('streetStatus').textContent = status.filter(Boolean).join('　・　');
   if (!hudFull) {
     $('mission').querySelector('strong').textContent = mission?.name || (shift ? '勤務中' : '出勤案内');
