@@ -226,7 +226,9 @@ function finishCityEvent(e, success, reason, winner = null) {
   let paid = 0;
   if (success) {
     eventStats.resolved++;
-    if (winner === null) {
+    if (e.community) {
+      eventStats.community = (eventStats.community || 0) + 1;
+    } else if (winner === null) {
       eventStats.helped++;
       paid = e.reward;
     } else {
@@ -537,7 +539,7 @@ function cityUpdate(dt) {
         e.stage = 'return';
       } else if (e.remaining <= 0) {
         finishCityEvent(e, false, e.name + '：現場は解散した');
-      }
+      } else respondToIncident(e);
     }
     people = people.filter(a => !a.retireAt || time < a.retireAt);
     if (eventClock > 12) {

@@ -502,6 +502,26 @@ function updateStreetHud() {
   if (career.hunger <= 25) status.push('空腹　満腹 ' + Math.ceil(career.hunger) + '%');
   if (p.hp < 35) status.push('HP ' + Math.ceil(p.hp));
   if (career.debt > 0) status.push('未払い $' + career.debt + ' [L]');
+  const ally = companion();
+  if (ally) {
+    const state = ally.onBoard
+      ? '同乗'
+      : ally.panic
+      ? '退避'
+      : life.company.mode === 'wait'
+      ? '待機'
+      : life.company.mode === 'meet'
+      ? '移動'
+      : '同行';
+    status.push(
+      '[T] ' +
+        life.residents[ally.residentId].name +
+        ' ' +
+        state +
+        (ally.onBoard ? '' : ' ' + Math.round(dist(position(), ally) / 3) + 'm') +
+        (ally.hp < 32 ? ' 負傷' : '')
+    );
+  }
   if (shift?.vehicle && shift.returning && !atDepot())
     status.push('車庫へ ' + Math.round(dist(position(), shift.depot) / 3) + 'm');
   if (gangTask) status.push($('gangTaskLine').textContent);

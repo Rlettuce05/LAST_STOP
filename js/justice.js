@@ -24,7 +24,7 @@ function crime(level, s) {
   if (s) feed(s, true);
   if (old < wanted) spawnTimer = Math.min(spawnTimer, 1.5);
   for (let a of worldPeople())
-    if (!a.dead && !a.cityKind && a.role !== 'cop' && dist(a, p) < 300) {
+    if (!a.dead && !a.onBoard && !a.cityKind && a.role !== 'cop' && dist(a, p) < 300) {
       a.panic = rand(5, 11);
       a.state = 'flee';
       a.fearPoint = { x: p.x, y: p.y };

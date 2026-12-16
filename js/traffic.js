@@ -177,6 +177,7 @@ function advanceTraffic(v, dt) {
         target = Math.min(target, 64);
       }
     }
+    if (obstacle && v.stopped >= 2.5 && !(v.complaintAt > time)) driverComplaint(v, obstacle);
     if (v.stopped >= 4 && !v.turn && time - (v.replanAt ?? -10) > 2) {
       // A blocked lane may be left by a physical U-turn only if the opposite lane is clear.
       const reverse = junctions[l.to].exits.find(i => lanes[i].to === l.from);
@@ -315,6 +316,7 @@ function enterExit() {
         v.driver = null;
         v.traffic = false;
         v.speed = 0;
+        updateRide();
         return;
       }
     }
@@ -509,7 +511,7 @@ function carUpdate(v, dt) {
     p.dir = v.dir;
     if (old > 75)
       for (let a of people) {
-        if (!a.dead && dist(a, v) < 31 && time - (a.lastVehicleHit ?? -100) > 1.2) {
+        if (!a.dead && !a.onBoard && dist(a, v) < 31 && time - (a.lastVehicleHit ?? -100) > 1.2) {
           a.lastVehicleHit = time;
           accident = true;
           try {

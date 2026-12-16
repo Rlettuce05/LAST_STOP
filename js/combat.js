@@ -59,7 +59,9 @@ function attack() {
   if (p.weapon === 1) {
     p.cool = 0.37;
     let a = nearest(
-      worldPeople().filter(a => !a.dead && Math.abs(wrap(ang(p, a) - p.dir)) < 1.15 && los(p, a)),
+      worldPeople().filter(
+        a => !a.dead && !a.onBoard && Math.abs(wrap(ang(p, a) - p.dir)) < 1.15 && los(p, a)
+      ),
       45
     );
     if (a) {

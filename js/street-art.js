@@ -257,7 +257,7 @@ function drawLocalOutfit(a) {
 }
 function drawStreetVoices() {
   let taken = [];
-  for (const a of people) {
+  for (const a of [...people,...cars]) {
     if (a.dead || !a.speech || a.speech.until < time || dist(a, p) > 440) continue;
     const width = Array.from(a.speech.text).length * 12 + 20;
     const x = clamp(a.x, cam.x + (width / 2 + 8 - Vw / 2) / zoom, cam.x + (Vw / 2 - width / 2 - 8) / zoom);

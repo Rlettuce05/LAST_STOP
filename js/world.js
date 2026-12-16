@@ -1,6 +1,6 @@
 'use strict';
 
-const BUILD_VERSION = 'REBUILD 02',
+const BUILD_VERSION = 'REBUILD 03',
   FUEL_DISTANCE = 520,
   SHIFT_NOTICE = 60,
   SHIFT_LATE = 90,
@@ -394,13 +394,14 @@ function interior(b) {
     s.people.push(n);
     if (b.type === 'job') action(630, 195, '仕事を受ける', 'job');
   }
-  s.people.forEach((a, i) =>
-    bindResident(
-      a,
-      'site-' + facilities.indexOf(b) + '-' + i,
-      blockId(b.door),
-      a.role === 'clerk' ? '店員・職員' : '常連客'
-    )
+  s.people.forEach(
+    (a, i) =>
+      (bindResident(
+        a,
+        'site-' + facilities.indexOf(b) + '-' + i,
+        blockId(b.door),
+        a.role === 'clerk' ? '店員・職員' : '常連客'
+      ).site = facilities.indexOf(b))
   );
   return s;
 }
@@ -727,7 +728,7 @@ function updateWorld(dt) {
         break;
       }
       if (b.owner === 'p') {
-        let a = list.find(a => !a.dead && dist(a, b) < a.r + 2);
+        let a = list.find(a => !a.dead && !a.onBoard && dist(a, b) < a.r + 2);
         if (a) {
           hurt(a, b.damage, true);
           b.life = 0;

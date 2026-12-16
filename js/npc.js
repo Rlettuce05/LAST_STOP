@@ -96,7 +96,7 @@ function nearResident() {
   return (
     !p.car &&
     nearest(
-      worldPeople().filter(a => a.residentId && !a.dead && a.panic <= 0),
+      worldPeople().filter(a => a.residentId && !a.dead && !a.onBoard && a.panic <= 0),
       65
     )
   );
@@ -182,7 +182,8 @@ function pedestrianTick(elapsed) {
   const inside = scene;
   try {
     scene = null;
-    walkPeople(people, elapsed, !!inside);
+    updateRide();
+    walkPeople(people, elapsed, inside?.b.door);
     if (inside) {
       scene = inside;
       walkPeople(inside.people, elapsed, false);
@@ -193,9 +194,9 @@ function pedestrianTick(elapsed) {
 }
 function walkPeople(list, elapsed, outside) {
   for (let a of list) {
-    if (a.dead || a.cityKind) continue;
+    if (a.dead || a.cityKind || a.onBoard) continue;
     a.pending = (a.pending || 0) + elapsed;
-    if (a.pending < 0.22 && (outside || dist(a, p) > 680)) continue;
+    if (a.pending < 0.22 && a.residentId !== life.company?.id && (outside || dist(a, p) > 680)) continue;
     const dt = a.pending;
     a.pending = 0;
     a.cool -= dt;
@@ -249,6 +250,7 @@ function walkPeople(list, elapsed, outside) {
       if (!blocked(q.x, q.y, a.r)) steer(a, q, 105, dt);
       continue;
     }
+    if (!scene && (companyStep(a, dt, outside) || reactionStep(a, dt))) continue;
     if (routineStep(a, dt)) continue;
     if (a.route) {
       let q = a.route[a.idx];

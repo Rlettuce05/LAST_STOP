@@ -371,3 +371,130 @@ test('事件の候補は同じ時刻と地区条件なら観測位置に依存�
   );
   assert.deepEqual(results[0], results[1]);
 });
+
+test('徒歩でミナと知り合い、同行・同乗・保存再開・待機・帰還まで操作できる', async t => {
+  const page = await street(t, { live: true });
+  const key = k => page.keyboard.press(k);
+  const click = name => page.getByRole('button', { name, exact: true }).click();
+  async function walk(k, axis, n, sign) {
+    await page.keyboard.down(k);
+    try {
+      await page.waitForFunction(([axis, n, sign]) => (p[axis] - n) * sign >= 0, [axis, n, sign]);
+    } finally {
+      await page.keyboard.up(k);
+    }
+  }
+  await walk('w', 'y', 491, -1);
+  await walk('a', 'x', 378, -1);
+  await key('t');
+  await click('挨拶・近況を話す');
+  await click('連絡先を交換する');
+  await click('散歩に誘う');
+  assert.equal(await page.evaluate(() => companion()?.residentId), 'street-1');
+  await walk('d', 'x', 521, 1);
+  await walk('s', 'y', 633, 1);
+  await key('f');
+  await page.waitForFunction(() => companion()?.onBoard);
+  assert.deepEqual(
+    await page.evaluate(() => {
+      const id = companion().id,
+        car = p.car.id;
+      return [
+        saveGame(),
+        loadGame(),
+        companion().id === id,
+        p.car.id === car,
+        companion().rideId === p.car.id,
+        people.filter(n => n.id === id).length
+      ];
+    }),
+    [true, true, true, true, true, 1]
+  );
+  await key('t');
+  await page
+    .getByText(/同乗中/)
+    .first()
+    .waitFor();
+  await key('Escape');
+  await key('f');
+  await key('t');
+  await click('ここで待ってもらう');
+  const old = await page.evaluate(() => [companion().x, companion().y]);
+  await walk('w', 'y', 545, -1);
+  assert.deepEqual(await page.evaluate(() => [companion().x, companion().y]), old);
+  await key('t');
+  await click('一緒に歩く');
+  await page.waitForFunction(() => dist(companion(), p) < 50);
+  await key('t');
+  await click('帰ってもらう');
+  await page.waitForFunction(() => !life.company && !people.find(a => a.residentId === 'street-1').goHome);
+});
+
+test('後続車の停車で抗議が起き、仲裁と声かけのどちらでも収まる', async t => {
+  const page = await street(t);
+  assert.deepEqual(
+    await page.evaluate(() => {
+      const a = people[1],
+        b = people[2],
+        v = cars[0],
+        l = lanes[v.edge];
+      Object.assign(v, lanePoint(l, 120), { along: 120, speed: 0, stopped: 0, turn: null });
+      const obstruction = cars.find(c => c.owned);
+      Object.assign(obstruction, lanePoint(l, 166));
+      Object.assign(a, lanePoint(l, 105));
+      Object.assign(b, lanePoint(l, 78));
+      for (let j = 0; j < 30; j++) {
+        time += 0.1;
+        advanceTraffic(v, 0.1);
+      }
+      const result = [!!v.speech, a.attention?.kind, b.attention?.kind];
+      for (let j = 0; j < 110; j++) {
+        time += 0.1;
+        pedestrianTick(0.1);
+      }
+      result.push(!a.attention && !b.attention);
+      protest(a, obstruction);
+      settleDispute(a, true);
+      return [...result, !a.attention, life.residents[a.residentId].friend];
+    }),
+    [true, 'protest', 'mediate', true, true, 5]
+  );
+});
+
+test('店内の間にも住民が負傷者に駆け寄り、無報酬で救護する。担当中は搬送を優先', async t => {
+  const page = await street(t);
+  assert.deepEqual(
+    await page.evaluate(() => {
+      init(16);
+      play();
+      const e = spawnCityEvent('aid', 0),
+        a = people[0],
+        b = people[1];
+      Object.assign(a, { x: e.x - 46, y: e.y });
+      Object.assign(b, { x: e.x + 69, y: e.y });
+      enterBuilding(facilities[0]);
+      const before = cash;
+      for (let i = 0; i < 40; i++) update(0.04);
+      const flags = [a.attention?.kneel, e.called];
+      const saved = saveGame() && loadGame();
+      const task = cityEvents.find(n => n.id === e.id);
+      time = task.rescueAt + 1;
+      const old = shift;
+      shift = { eventId: task.id };
+      respondToIncident(task);
+      flags.push(cityEvents.includes(task));
+      shift = old;
+      time += 2;
+      respondToIncident(task);
+      return [
+        ...flags,
+        saved,
+        !cityEvents.includes(task),
+        cash === before,
+        eventStats.community,
+        eventStats.helped
+      ];
+    }),
+    [true, true, true, true, true, true, 1, 0]
+  );
+});

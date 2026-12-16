@@ -98,6 +98,7 @@ function applyDistrictEffects(e, success, reason) {
   } else if (success) {
     districtImpact(i, 4, 3);
     journal(reason);
+    if (e.community) return;
     for (let [id, r] of Object.entries(life.residents))
       if (r.block === i && !r.dead && r.met) remember(id, '地区の救援活動を知った', 5);
   } else {
@@ -203,7 +204,7 @@ function renderLife(tab, target) {
     return;
   }
   if (tab === 'social') {
-    let a = nearResident(),
+    let a = target || nearResident() || companion(),
       r = a && life.residents[a.residentId];
     if (!r) {
       let g = nearest(
@@ -224,12 +225,13 @@ function renderLife(tab, target) {
       } else add('近くに会話できる住民がいません。');
       return;
     }
-    add(r.name + ' / ' + r.job + ' / 関係 ' + r.friend);
+    add(r.name + ' / ' + r.job + ' / ' + relationship(r) + ' ' + r.friend);
+    groupPanel(a, add, button);
     localChat(a, add, button);
     for (let m of r.memories) add('D' + m.day + '：' + m.text, 'muted');
     button('挨拶・近況を話す', () => {
       if (time - (r.lastTalk ?? -100) < 30) {
-        add('今日はもう話しました。');
+        add('少し時間をおいてから話そう。');
         return;
       }
       r.lastTalk = time;

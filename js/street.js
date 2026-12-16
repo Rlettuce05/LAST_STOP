@@ -124,7 +124,7 @@ function routineStep(a, dt) {
     a.dir = ang(a, p);
     talkBubble(a, 'お隣、いいですか？');
   } else if (pose === 'chat') {
-    const friend = people.find(n => n !== a && n.routine && !n.dead && !n.panic && dist(a, n) < 115);
+    const friend = people.find(n => n !== a && n.routine && availableWitness(n) && dist(a, n) < 115);
     if (friend) {
       a.dir = ang(a, friend);
       talkBubble(a, 'また時計、早くない？');
@@ -138,10 +138,22 @@ function routineStep(a, dt) {
 }
 function reactToSound(source, kind) {
   for (const a of people) {
-    if (!a.residentId || a.dead || a.panic || dist(a, source) > 145 || a.respondAt > time) continue;
+    if (!a.residentId || a.dead || a.panic || a.onBoard || dist(a, source) > 145 || a.respondAt > time)
+      continue;
     a.respondAt = time + 5;
     const r = life.residents[a.residentId];
     const reaction = a.id % 4;
+    if (kind === 'queue' || kind === 'horn') {
+      if (!availableWitness(a)) continue;
+      if (reaction === 2 && r.friend <= 0) {
+        protest(a, source);
+        continue;
+      }
+      if (kind === 'queue') {
+        if (reaction === 3) noticeStreet(a, 'watch', source, 6, 'あそこ、詰まってる。');
+        continue;
+      }
+    }
     if (kind === 'horn' && reaction === 0 && !r.met) continue;
     a.dir = ang(a, source);
     a.lookUntil = time + 1.1;
@@ -193,7 +205,7 @@ function streetTick(dt) {
       if (!a.panic && time - a.reply.at < 2) talkBubble(a, a.reply.text);
       a.reply = null;
     }
-    if (!a.routine || a.dead || a.panic || scene || dist(a, p) > 68 || a.greetAt > time) continue;
+    if (!a.routine || !availableWitness(a) || scene || dist(a, p) > 68 || a.greetAt > time) continue;
     const r = life.residents[a.residentId];
     if (r.met && !(a.speech?.until > time)) {
       talkBubble(

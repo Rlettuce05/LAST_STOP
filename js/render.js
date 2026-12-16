@@ -292,7 +292,9 @@ function drawActor(a, player = false) {
     g.restore();
     return;
   }
-  const seated = player ? a.seat : a.routine?.pose === 'sit' && !a.panic;
+  const seated = player
+    ? a.seat
+    : (a.attention?.kneel || (!a.attention && a.routine?.pose === 'sit')) && !a.panic;
   let step = seated || (player && !a.moving) ? 0 : Math.sin(a.step * 0.13) * (player && a.running ? 5 : 3);
   circ(3, 4, 13, '#1c30304f');
   rect((seated ? 6 : -9) + step, -6, 10, 5, '#374745');
@@ -302,6 +304,11 @@ function drawActor(a, player = false) {
   rect(-4, 5, 13, 5, c);
   circ(4, 0, 5.5, player ? '#d0b19a' : '#c3a58b');
   drawLocalOutfit(a);
+  if (a.attention && !a.panic) {
+    if (a.attention.kind === 'call') rect(3, -9, 7, 4, '#92def1');
+    else if (a.attention.kneel) rect(8, -7, 10, 14, '#f0e4c4');
+    else circ(11 + Math.sin(time * 9) * 4, 8, 3, '#efc29e');
+  }
   if (a.role === 'cop' || a.cityKind === 'fighter' || a.cityKind === 'officer' || a.cityKind === 'patrol') {
     rect(1, -6, 7, 12, '#293f57');
     rect(7, -4, 12, 4, '#29353a');
@@ -355,6 +362,8 @@ function drawMap(ctx, w, h, large) {
     gangMap(ctx, vw, vh, false);
     careerMap(ctx, vw, vh, false);
     drawBusinessMap(ctx, vw, vh, false);
+    const ally = companion();
+    if (ally) circ(ally.x * scale, ally.y * scale, 3, '#7de6bd', ctx);
 
     const routeTarget = waypoint || mission?.target || (shift && !shift.target.inside ? shift.target : null);
     if (routeTarget) {
@@ -439,6 +448,20 @@ function drawMap(ctx, w, h, large) {
   }
   cityMap(ctx, w, h, true);
   drawLandmarks(ctx, w, h);
+  const ally = companion();
+  if (ally) {
+    circ(ally.x * sx, ally.y * sy, 5, '#7de6bd', ctx);
+    txt(
+      life.residents[ally.residentId].name,
+      ally.x * sx,
+      ally.y * sy + 16,
+      '#7de6bd',
+      11,
+      'center',
+      700,
+      ctx
+    );
+  }
   gangMap(ctx, w, h, true);
   careerMap(ctx, w, h, true);
   let target = mission?.target;
