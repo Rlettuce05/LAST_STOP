@@ -253,11 +253,20 @@
       </div>
     </div>
 
-    <div id="mapOverlay" class="hidden">
-      <canvas id="map" width="1000" height="800"></canvas>
-      <button id="mapClose" type="button">閉じる [M]</button>
-      <div id="maplegend">
-        水色の線：徒歩経路　薄緑：同行者　黄色：仕事　緑：店舗　青：警察　赤：抗争　水色：事件　色枠：縄張り　HQ：組織拠点　◆：組織の依頼　WORK：職務　白：現在地　クリックで目的地設定
+    <div id="mapOverlay" class="hidden" role="dialog" aria-modal="true" aria-label="街の地図">
+      <div id="mapPanel">
+        <div id="mapActions">
+          <button id="mapClose" type="button">閉じる [M]</button>
+          <button id="mapZoom" class="secondary" type="button">拡大</button>
+          <button id="mapLocate" class="secondary" type="button">現在地</button>
+          <button id="mapClear" class="secondary" type="button">案内終了</button>
+        </div>
+        <canvas id="map" width="1000" height="800" aria-label="タップか矢印キーで目的地を設定"></canvas>
+        <div id="maplegend">
+          <strong id="routeLegend" aria-live="polite"></strong>
+          <span id="mapHint"></span>
+          <span>白 現在地　紫 目的地　薄緑 同行者　黄 仕事　緑 店舗　青 警察　赤 抗争　水色 事件　色枠 縄張り　HQ 拠点　◆ 組織の依頼　WORK 職務</span>
+        </div>
       </div>
     </div>
 
@@ -336,6 +345,7 @@
     <script src="js/street-art.js"></script>
     <script src="js/neighbors.js"></script>
     <script src="js/workplace.js"></script>
+    <script src="js/navigation.js"></script>
     <script src="js/phone.js"></script>
     <script src="js/render.js"></script>
     <script src="js/ui.js"></script>

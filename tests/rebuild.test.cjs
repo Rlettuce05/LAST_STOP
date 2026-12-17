@@ -1209,3 +1209,99 @@ test('旧版で受けた依頼を元の金額で精算し、次の依頼と当�
     [true, true, 730, 1, 1, 2, null, false]
   );
 });
+
+test('運転中の500経路が車幅を確保し、建物や駐車車両を避けて入口・目印・配送先まで届く', async t => {
+  const page = await street(t);
+  const result = await page.evaluate(() => {
+    init(42);
+    play();
+    enterExit();
+    const v = p.car,
+      targets = [...facilities.map(b => b.door), ...landmarks, ...jobs.flatMap(j => [j.pick, j.drop])];
+    const parked = cars.filter(o => o !== v && !o.traffic && !o.dead);
+    let testN = 0,
+      max = 0,
+      errs = [];
+    for (const start of [p, ...junctions, ...landmarks]) {
+      if (blocked(start.x, start.y, v.r) || parked.some(o => dist(o, start) < 39)) continue;
+      for (const q of targets) {
+        const route = guidance(start, q);
+        let last = start,
+          hit = false;
+        for (const z of route) {
+          const n = Math.ceil(dist(last, z) / 3);
+          for (let i = 1; i <= n; i++) {
+            const pt = { x: last.x + ((z.x - last.x) * i) / n, y: last.y + ((z.y - last.y) * i) / n };
+            if (blocked(pt.x, pt.y, v.r) || parked.some(o => dist(o, pt) < 39)) hit = true;
+          }
+          last = z;
+        }
+        max = Math.max(max, dist(last, q));
+        if (hit || dist(last, q) > 35) errs.push([start.x, start.y, q.x, q.y, hit, route.length]);
+        testN++;
+      }
+    }
+
+    return { testN, max, errs };
+  });
+  assert.equal(result.testN, 500);
+  assert.deepEqual(result.errs, []);
+  assert.ok(result.max < 35);
+});
+
+test('小画面の地図でタップと拡大、ドラッグ、建物入口、案内終了、乗降の経路切り替えを確認する', async t => {
+  const page = await street(t, { touch: true });
+  const key = k => page.keyboard.press(k);
+  const touch = async (x, y) => {
+    const r = await page.locator('#map').boundingBox();
+    await page.touchscreen.tap(r.x + r.width * x, r.y + r.height * y);
+  };
+  await key('f');
+  await key('m');
+  for (const [width, height] of [
+    [844, 390],
+    [320, 568],
+    [568, 320],
+    [1280, 720]
+  ]) {
+    await page.setViewportSize({ width, height });
+    const bounds = await page.locator('#map').boundingBox();
+    assert.ok(Math.abs(bounds.width / bounds.height - 1.25) < 0.005);
+    assert.ok(
+      bounds.x >= 0 && bounds.y >= 0 && bounds.x + bounds.width <= width && bounds.y + bounds.height <= height
+    );
+    await touch(0.25, 0.5);
+    assert.ok(await page.evaluate(() => dist(waypoint, { x: 750, y: 1200 }) < 4));
+    assert.match(await page.locator('#routeLegend').innerText(), /車の経路/);
+    await page.locator('#mapZoom').tap();
+    await touch(0.55, 0.5);
+    assert.ok(await page.evaluate(() => dist(waypoint, { x: 800, y: 1200 }) < 6));
+    await page.locator('#mapZoom').tap();
+  }
+  await touch(197 / 3000, 300 / 2400);
+  assert.ok(await page.evaluate(() => dist(waypoint, facilities[0].door) === 0));
+  await page.locator('#mapZoom').tap();
+  const box = await page.locator('#map').boundingBox();
+  await page.mouse.move(box.x + box.width * 0.7, box.y + box.height * 0.5);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.35, box.y + box.height * 0.5, { steps: 4 });
+  await page.mouse.up();
+  assert.ok(await page.evaluate(() => mapView.x > 300 && dist(waypoint, facilities[0].door) === 0));
+  await page.locator('#mapLocate').tap();
+  assert.ok(await page.evaluate(() => mapView.x < 100 && mapView.zoom === 3));
+  await key('m');
+  await key('f');
+  await key('m');
+  assert.match(await page.locator('#routeLegend').innerText(), /徒歩経路/);
+  await page.locator('#mapClear').tap();
+  assert.equal(await page.evaluate(() => waypoint), null);
+  await key('ArrowRight');
+  assert.ok(await page.evaluate(() => waypoint.x === p.x + 100));
+  await key('Escape');
+  assert.deepEqual(await page.evaluate(() => [mode, !p.car, keys.size, mouse.down]), [
+    'play',
+    true,
+    0,
+    false
+  ]);
+});

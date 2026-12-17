@@ -311,12 +311,14 @@ function menuKey(e, key) {
   const items = [...overlay.querySelectorAll('button:not(:disabled)')].filter(b => b.getClientRects().length);
   const index = items.indexOf(document.activeElement);
   if (mode === 'map' && ['arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(key)) {
-    const loc = waypoint || position();
+    const loc = waypoint || position(),
+      step = 100 / mapView.zoom;
     waypoint = {
-      x: clamp(loc.x + 100 * ((key === 'arrowright') - (key === 'arrowleft')), 20, WW - 20),
-      y: clamp(loc.y + 100 * ((key === 'arrowdown') - (key === 'arrowup')), 20, WH - 20)
+      x: clamp(loc.x + step * ((key === 'arrowright') - (key === 'arrowleft')), 20, WW - 20),
+      y: clamp(loc.y + step * ((key === 'arrowdown') - (key === 'arrowup')), 20, WH - 20)
     };
-    drawMap(mapg, 1000, 800, true);
+    mapCenter(waypoint, mapView.zoom);
+    redrawMap();
     return true;
   }
   if (key === 'enter' || key === 'space') {
@@ -422,15 +424,6 @@ $('careerClose').onclick = careerClose;
 $('gangClose').onclick = gangClose;
 
 $('mapClose').onclick = toggleMap;
-
-map.onclick = e => {
-  let r = map.getBoundingClientRect();
-  waypoint = {
-    x: clamp(((e.clientX - r.left) / r.width) * WW, 20, WW - 20),
-    y: clamp(((e.clientY - r.top) / r.height) * WH, 20, WH - 20)
-  };
-  drawMap(mapg, 1000, 800, true);
-};
 
 $('start').onclick = () => play();
 

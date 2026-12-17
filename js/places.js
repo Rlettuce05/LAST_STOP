@@ -323,7 +323,7 @@ function drawLandmarks(ctx, w, h) {
     const x = (place.x / WW) * w,
       y = (place.y / WH) * h;
     circ(x, y, 4, '#ffd480', ctx);
-    txt(place.name, x, y + 27, '#ffe7b9', 12, 'center', 700, ctx);
+    txt(place.name, x, y + 27, '#ffe7b9', 15, 'center', 700, ctx);
   }
 }
 

@@ -1028,32 +1028,69 @@ button:focus-visible {
   display: none;
 }
 
+#mapPanel {
+  display: grid;
+  gap: 10px;
+  width: min(94vw, 1000px);
+  max-height: 98vh;
+  justify-items: center;
+}
+
 #mapOverlay canvas {
-  width: min(82vw, 900px);
+  width: min(100%, calc(125vh - 206px));
   height: auto;
-  max-height: 78vh;
-  object-fit: contain;
-  border: 1px solid var(--border-strong);
+  outline: 1px solid var(--border-strong);
   border-radius: 10px;
   box-shadow: var(--shadow);
+  cursor: crosshair;
+  touch-action: none;
 }
 
-#mapClose {
-  position: absolute;
-  top: 18px;
-  right: 20px;
+#mapActions {
+  display: flex;
+  gap: 6px;
 }
+
+#mapActions button {
+  padding: 8px 10px;
+  min-height: 38px;
+  font-size: 12px;
+}
+
+#mapActions button:disabled { opacity: 0.5; }
 
 #maplegend {
-  position: absolute;
-  bottom: 12px;
-  padding: 6px 14px;
-  background: rgba(12, 22, 31, 0.86);
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  color: #d0dde5;
-  font-size: 11px;
+  display: grid;
+  gap: 3px;
+  font-size: 12px;
+  max-height: 25vh;
+  overflow-y: auto;
   text-align: center;
+  color: #b1c6d0;
+}
+
+#routeLegend { color: #92e6ef; font-size: 14px; }
+#mapHint { color: var(--text); }
+#mapOverlay:has(#mapZoom[aria-pressed="true"]) canvas { cursor: grab; }
+body.largeText #maplegend { font-size: 14px; }
+
+@media (orientation: landscape) and (max-height: 520px) {
+  #mapPanel {
+    grid-template-columns: auto minmax(162px, 270px);
+    grid-template-rows: auto minmax(0, 1fr);
+    width: auto;
+    max-width: 97vw;
+    max-height: 93vh;
+    align-items: start;
+  }
+  #mapOverlay canvas {
+    width: min(calc(97vw - 180px), 115vh);
+    grid-row: 1 / 3;
+    grid-column: 1;
+  }
+  #mapActions { display: grid; grid-template-columns: 1fr 1fr; width: 100%; }
+  #mapActions button { padding: 5px; }
+  #mapPanel #maplegend { text-align: left; max-height: calc(93vh - 94px); }
 }
 
 /* Gang, Career, Life, Work, Enterprise Overlays */
@@ -1552,12 +1589,8 @@ button:focus-visible {
     grid-template-columns: 1fr;
   }
 
-  #maplegend {
-    max-height: 15vh;
-    overflow-y: auto;
-    font-size: 10px;
-    border-radius: 8px;
-  }
+  #mapActions button { padding-inline: 6px; }
+  #maplegend { font-size: 11px; }
 }
 
 @media (max-width: 420px) {

@@ -158,20 +158,36 @@ async function retainedHeap(browser) {
   try {
     report.browser = browser.version();
     if (process.argv[2]) report.migration = await migration(browser, process.argv[2]);
-    for (const light of [false, true]) {
+    for (const scene of ['standard', 'light', 'rain-drive']) {
       const page = await browser.newPage({ viewport: report.viewport });
       const errors = [];
       page.on('pageerror', e => errors.push(e.message));
       await page.goto(url(resolve(__dirname, '..')));
-      await page.evaluate(light => {
-        preferences.light = light;
+      await page.evaluate(scene => {
+        preferences.light = scene === 'light';
         init(42);
         play();
         resize();
-      }, light);
+        if (scene === 'rain-drive') {
+          time = 50;
+          enterExit();
+          // Use a clear section of the northern road for a reproducible uninterrupted drive.
+          p.y = p.car.y = 58;
+          waypoint = { ...facilities.find(b => b.name === 'DOCK MART').door };
+        }
+      }, scene);
+      if (scene === 'rain-drive') await page.keyboard.down('w');
       await page.waitForTimeout(800);
       const sample = await page.evaluate(fps);
-      report.samples.push({ light, ...sample });
+      if (scene === 'rain-drive') {
+        await page.keyboard.up('w');
+        sample.travelPx = await page.evaluate(() => {
+          if (!harborRain() || !p.car || !routeCache?.path.length) throw Error('Drive conditions missing');
+          return Math.round(p.x - 530);
+        });
+        assert.ok(sample.travelPx > 1000);
+      }
+      report.samples.push({ scene, light: scene === 'light', ...sample });
       assert.deepEqual(errors, []);
       await page.close();
     }

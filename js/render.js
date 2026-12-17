@@ -416,7 +416,7 @@ function drawMap(ctx, w, h, large) {
     const ally = companion();
     if (ally) circ(ally.x * scale, ally.y * scale, 3, '#7de6bd', ctx);
 
-    const routeTarget = waypoint || mission?.target || (shift && !shift.target.inside ? shift.target : null);
+    const routeTarget = navigationTarget();
     if (routeTarget) {
       ctx.save();
       ctx.setLineDash([4, 4]);
@@ -486,29 +486,60 @@ function drawMap(ctx, w, h, large) {
 
   let sx = w / WW,
     sy = h / WH;
-  rect(0, 0, w, h, '#0e1922', ctx);
+  rect(0, 0, w, h, '#142532', ctx);
+  // The central line and curb distinguish the road grid from the ownership tint.
+  ctx.save();
+  ctx.strokeStyle = '#7394a58c';
+  ctx.lineWidth = 1;
+  ctx.setLineDash([7, 8]);
+  ctx.beginPath();
+  for (let x = S; x < WW; x += S) {
+    ctx.moveTo(x * sx, 0);
+    ctx.lineTo(x * sx, h);
+  }
+  for (let y = S; y < WH; y += S) {
+    ctx.moveTo(0, y * sy);
+    ctx.lineTo(w, y * sy);
+  }
+  ctx.stroke();
+  ctx.restore();
   for (let b of blocks) rect(b.x * sx, b.y * sy, b.w * sx, b.h * sy, '#1b2b38', ctx);
   for (let b of parks) rect(b.x * sx, b.y * sy, b.w * sx, b.h * sy, '#193933', ctx);
   for (let b of buildings) rect(b.x * sx, b.y * sy, b.w * sx, b.h * sy, '#293d4c', ctx);
-  for (let b of facilities) {
-    let x = b.door.x * sx,
-      y = b.door.y * sy;
-    const state = doorState(b);
-    circ(x, y, 5, !state.open ? '#b49383' : b.type === 'job' ? '#f5b942' : '#4ade80', ctx);
-    txt(b.name + (state.open ? '' : ' ・ ' + state.label), x, y - 9, '#e6eef4', 10, 'center', 700, ctx);
+  for (const lot of parking) {
+    rect(lot.x * sx, lot.y * sy, lot.w * sx, lot.h * sy, '#223747', ctx);
+    txt('P', (lot.x + lot.w / 2) * sx, (lot.y + lot.h / 2) * sy + 8, '#99bac7', 24, 'center', 800, ctx);
   }
-  const routeTarget = waypoint || mission?.target || (shift && !shift.target.inside ? shift.target : null);
+  cityMap(ctx, w, h, true);
+  const routeTarget = navigationTarget();
   if (routeTarget) {
     ctx.save();
-    ctx.strokeStyle = '#75dded';
-    ctx.lineWidth = 3;
+    ctx.strokeStyle = '#83eaf6';
+    ctx.lineWidth = 4;
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
     ctx.beginPath();
     ctx.moveTo(pos.x * sx, pos.y * sy);
     for (const point of guidance(pos, routeTarget)) ctx.lineTo(point.x * sx, point.y * sy);
     ctx.stroke();
     ctx.restore();
   }
-  cityMap(ctx, w, h, true);
+  for (const b of facilities) {
+    const x = b.door.x * sx,
+      y = b.door.y * sy,
+      state = doorState(b);
+    const name = b.name;
+    const size = preferences.large ? 17 : 15;
+    ctx.font = '700 ' + size + 'px system-ui,sans-serif';
+    const width = ctx.measureText(name).width + 14;
+    const labelX = clamp(x, width / 2 + 6, w - width / 2 - 6);
+    const labelY = y - 49;
+    const color = !state.open ? '#e9aa89' : b.type === 'job' ? '#f5b942' : '#57e6a7';
+    rect(labelX - width / 2, labelY - size - 4, width, size + 11, '#0a1825e8', ctx);
+    txt(name, labelX, labelY, '#f2f6f9', size, 'center', 700, ctx);
+    if (!state.open) txt(state.label, labelX, labelY + 20, color, 12, 'center', 700, ctx);
+    circ(x, y, 6, color, ctx);
+  }
   drawLandmarks(ctx, w, h);
   const ally = companion();
   if (ally) {
@@ -528,10 +559,15 @@ function drawMap(ctx, w, h, large) {
   careerMap(ctx, w, h, true);
   let target = mission?.target;
   if (target) circ(target.x * sx, target.y * sy, 7, '#ffcf73', ctx);
-  if (waypoint) circ(waypoint.x * sx, waypoint.y * sy, 6, '#d6a1df', ctx);
+  if (waypoint) {
+    circ(waypoint.x * sx, waypoint.y * sy, 11, '#312341', ctx);
+    circ(waypoint.x * sx, waypoint.y * sy, 8, '#e0b2fa', ctx);
+    circ(waypoint.x * sx, waypoint.y * sy, 3, '#553866', ctx);
+  }
   for (let v of cars) if (v.police && !v.dead) circ(v.x * sx, v.y * sy, 4, '#60a5fa', ctx);
   for (let a of people) if (a.role === 'cop' && !a.dead) circ(a.x * sx, a.y * sy, 3, '#60a5fa', ctx);
-  circ(pos.x * sx, pos.y * sy, 6, '#38bdf8', ctx);
+  circ(pos.x * sx, pos.y * sy, 8, '#38bdf8', ctx);
+  circ(pos.x * sx, pos.y * sy, 5, '#fff', ctx);
   drawBusinessMap(ctx, w, h, true);
 }
 
@@ -655,7 +691,7 @@ function gangMap(ctx, w, h, large) {
       y = q.y * sy,
       n = large ? 7 : 4;
     rect(x - n, y - n, n * 2, n * 2, gangs[f].color, ctx);
-    if (large) txt(gangs[f].short + ' HQ', x, y - 12, gangs[f].color, 10, 'center', 800, ctx);
+    if (large) txt(gangs[f].short + ' HQ', x, y - 13, gangs[f].color, 12, 'center', 800, ctx);
   }
   if (gangTask) {
     let q = gangTask.target,

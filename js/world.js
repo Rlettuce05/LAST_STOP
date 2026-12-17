@@ -600,6 +600,14 @@ function findPath(a, b, outdoor = false) {
   };
   let s = near(a),
     t = near(b);
+  return gridPath({ w, h, grid }, s, t).map(z => ({
+    x: ((z % w) + 0.5) * CELL,
+    y: (Math.floor(z / w) + 0.5) * CELL
+  }));
+}
+
+// Four-way A* for street guidance and pedestrians. Walking keeps unit costs and its original tie order.
+function gridPath({ w, h, grid }, s, t, weight) {
   if (s < 0 || t < 0 || s === t) return [];
   let tx = t % w,
     ty = Math.floor(t / w),
@@ -609,21 +617,33 @@ function findPath(a, b, outdoor = false) {
   cost.fill(Infinity);
   prev.fill(-1);
   cost[s] = 0;
-  let open = [s],
-    score = i => cost[i] + Math.abs((i % w) - tx) + Math.abs(Math.floor(i / w) - ty),
-    steps = 0;
-  while (open.length && steps++ < w * h) {
-    let bi = 0;
-    for (let k = 1; k < open.length; k++) if (score(open[k]) < score(open[bi])) bi = k;
-    let id = open[bi];
-    open[bi] = open.at(-1);
-    open.pop();
+  const score = i => cost[i] + Math.abs((i % w) - tx) + Math.abs(Math.floor(i / w) - ty);
+  // Road costs are positive integers. A step costs at least the possible drop in
+  // Manhattan distance, so the lowest occupied score can only move forward.
+  const open = [],
+    buckets = weight ? [] : null;
+  let lowest = score(s);
+  if (buckets) buckets[lowest] = [s];
+  else open.push(s);
+  while (true) {
+    let id;
+    if (buckets) {
+      while (lowest < buckets.length && !buckets[lowest]?.length) lowest++;
+      if (lowest >= buckets.length) break;
+      id = buckets[lowest].pop();
+    } else {
+      if (!open.length) break;
+      let bi = 0;
+      for (let k = 1; k < open.length; k++) if (score(open[k]) < score(open[bi])) bi = k;
+      id = open[bi];
+      open[bi] = open.at(-1);
+      open.pop();
+    }
     if (closed[id]) continue;
     closed[id] = 1;
     if (id === t) {
       let path = [];
-      for (let z = t; z !== s && z >= 0; z = prev[z])
-        path.unshift({ x: ((z % w) + 0.5) * CELL, y: (Math.floor(z / w) + 0.5) * CELL });
+      for (let z = t; z !== s && z >= 0; z = prev[z]) path.unshift(z);
       return path;
     }
     let x = id % w,
@@ -639,10 +659,12 @@ function findPath(a, b, outdoor = false) {
       if (X < 0 || Y < 0 || X >= w || Y >= h) continue;
       let z = Y * w + X;
       if (grid[z] || closed[z]) continue;
-      if (cost[id] + 1 < cost[z]) {
-        cost[z] = cost[id] + 1;
+      const next = cost[id] + (weight ? weight(z, dx, dy) : 1);
+      if (next < cost[z]) {
+        cost[z] = next;
         prev[z] = id;
-        open.push(z);
+        if (buckets) (buckets[score(z)] ??= []).push(z);
+        else open.push(z);
       }
     }
   }

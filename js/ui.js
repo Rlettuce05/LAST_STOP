@@ -337,6 +337,7 @@ function showOverlay(tag, title, body, label) {
 
 function toggleMap() {
   if (mode === 'map') {
+    dragMap = null;
     mode = 'play';
     $('mapOverlay').classList.add('hidden');
     return;
@@ -345,8 +346,10 @@ function toggleMap() {
   mode = 'map';
   keys.clear();
   mouse.down = false;
-  drawMap(mapg, 1000, 800, true);
+  mapCenter(position(), 1);
+  redrawMap();
   $('mapOverlay').classList.remove('hidden');
+  $('mapClose').focus();
 }
 
 function updateShiftNotice() {

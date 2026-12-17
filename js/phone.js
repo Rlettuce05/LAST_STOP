@@ -552,17 +552,6 @@ function phoneTick() {
   }
 }
 
-let routeCache = null;
-function guidance(start, target) {
-  const key = [Math.floor(start.x / CELL), Math.floor(start.y / CELL), target.x, target.y].join('/');
-  if (key !== routeCache?.key) {
-    const path = findPath(start, target, true);
-    if (cityOutdoorFree(target.x, target.y, 8)) path.push({ x: target.x, y: target.y });
-    routeCache = { key, path };
-  }
-  return routeCache.path;
-}
-
 let lastWarning = '';
 function urgentDeadline() {
   const now = careerNow(),
