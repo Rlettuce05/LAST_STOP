@@ -5,6 +5,10 @@ function retailShift() {
   return scene && scene.b === careerSite() && career.id === 'retail' && shift;
 }
 
+function deskClerk(room) {
+  return room?.people.find(a => a.role === 'clerk' && !a.enterpriseStaff && !a.offDuty && !a.dead);
+}
+
 function shopFloor() {
   if (scene?.type !== 'shop') return;
   const s = retailShift(),
@@ -43,7 +47,7 @@ function shopFloor() {
     }
   });
   scene.people = scene.people.filter(a => !a.finishedVisit);
-  const clerk = scene.people.find(a => a.role === 'clerk' && !a.enterpriseStaff && !a.dead);
+  const clerk = deskClerk(scene);
   if (clerk && s && !s.greeted) {
     s.greeted = true;
     talkBubble(clerk, '混んだら声をかけて。 [T]', 5);
@@ -91,9 +95,28 @@ function serveCustomers(s, count) {
   s.queue = Math.max(0, s.queue - count);
 }
 
+// Directions are a personal tip. Only arriving at the landmark unlocks a meeting place.
+const afterWorkStops = {
+  '24H MART': [5, '値札を一日貼ったあと、値段のついてない車を見に行くんだ。第八駐車場、夜の七時から。'],
+  CLINIC: [2, '凧の丘で空を見てる。風が強いと、空より木の枝のほうがにぎやかでね。'],
+  'CITY TAXI': [9, '夜更け食堂で朝ごはん。夕方に食べるから、家族には説明がむずかしい。'],
+  SURPLUS: [7, '風見百貨店の観覧車、試運転の日に乗りそこねたんだ。今もつい屋上を見上げちゃう。'],
+  'BUS DEPOT': [13, '青空モール予定地の絵を見に行くよ。うちの子、バスの窓に家族全員描いてさ。'],
+  'NIGHT CAFE': [14, '店を閉めたら潮見埠頭まで歩くよ。あの船の音が聞こえると、やっとお腹がすく。'],
+  'CITY POLICE': [0, '潮待ち通りの時計塔の裏、ラジオが一台あるよ。あそこで聞くと不思議と落ち着く。'],
+  DISPATCH: [14, '潮見埠頭で船を眺めるのが好き。積み荷の行き先を考えない練習をしてる。'],
+  'HARBOR BANK': [5, '第八駐車場に集まる車、何台来たか数えてしまうんだ。休日なのにね。'],
+  'DOCK MART': [9, '夜更け食堂まで足を延ばすよ。誰かに朝ごはんを作ってもらうの、いいもんだよ。']
+};
+
+function favoriteStop(r) {
+  const tip = afterWorkStops[facilities[r.site]?.name];
+  if (tip && r.met && r.friend >= 0) return { place: placeByBlock.get(tip[0]), line: tip[1] };
+}
+
 function workplaceChat(a, add, button) {
   const s = retailShift();
-  if (s && a.role === 'clerk' && scene.people.includes(a)) {
+  if (s && a.role === 'clerk' && !a.offDuty && scene.people.includes(a)) {
     const d = life.districts[blockId(scene.b.door)];
     add('「レジは' + s.queue + '人待ち。棚に残っているのは' + d.stock + '%。」');
     button(
@@ -241,11 +264,11 @@ function rivalInvestment(rival) {
     } else districtImpact(i, -1, 2);
   }
 }
-function frontDesk() {
-  if (!scene) return;
-  const site = facilities.indexOf(scene.b),
+function frontDesk(room = scene) {
+  if (!room) return;
+  const site = facilities.indexOf(room.b),
     rival = empRival(site),
-    clerk = scene.people.find(a => a.role === 'clerk' && !a.dead && !a.enterpriseStaff);
+    clerk = deskClerk(room);
   if (!clerk) return;
   const r = life.residents[clerk.residentId];
   if (!r) return;
@@ -270,7 +293,8 @@ function localMeal() {
   };
 }
 function regularVisit() {
-  const id = 'site-' + facilities.indexOf(scene.b) + '-0',
+  const a = deskClerk(scene),
+    id = a?.residentId,
     r = life.residents[id];
   if (!r || r.dead || r.lastMeal === dayNow()) return;
   r.lastMeal = dayNow();
@@ -278,7 +302,6 @@ function regularVisit() {
   r.met++;
   r.partner = true;
   remember(id, '店で' + localMeal().name + 'を注文した', 3);
-  const a = scene.people.find(a => a.residentId === id);
   talkBubble(
     a,
     r.meals > 2

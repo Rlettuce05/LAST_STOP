@@ -206,11 +206,13 @@ function phoneContent(app, { text, head, button, go, leave, openEmp }) {
     }
     case 'contacts': {
       const contacts = Object.entries(life.residents).filter(([, r]) => r.contact);
-      if (!contacts.length) text('通りで住民に話しかけ、挨拶したら連絡先を交換できます。 [T]');
+      if (!contacts.length) text('街や店で挨拶したら連絡先を交換できます。 [T]');
       for (const [id, r] of contacts) {
         head(r.name + ' ・ ' + relationship(r));
-        text(r.job + '　' + quarterAt(r.block).name);
-        const a = people.find(a => a.residentId === id && !a.dead);
+        const a = contactActor(id);
+        const location = a && residentLocation(a);
+        const place = a?.role === 'clerk' ? facilities[r.site]?.name : null;
+        text(r.job + '　' + (place || quarterAt(location ? blockId(location) : r.block).name));
         if (!a) {
           text(r.dead ? '故人' : '現在連絡が取れません');
           continue;
@@ -221,8 +223,13 @@ function phoneContent(app, { text, head, button, go, leave, openEmp }) {
           leave(() => openLife('social', a)),
           !!a.panic
         );
-        go('現在地を地図に記す', a);
+        go('現在地を地図に記す', location);
         if (companion() || r.friend < 0 || a.panic) continue;
+        const reason = outingLimit(a);
+        if (reason) {
+          text('「' + reason + '」');
+          continue;
+        }
         head('待ち合わせに誘う');
         if (!spots.length) text('街で目印を見つけると、ここから誘えます。');
         for (const spot of spots)
@@ -529,6 +536,7 @@ function phoneTick() {
         a.residentId &&
         !a.dead &&
         !a.panic &&
+        !a.goHome &&
         companion() !== a &&
         life.residents[a.residentId].contact &&
         life.residents[a.residentId].friend >= 0 &&

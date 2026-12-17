@@ -92,14 +92,33 @@ function remember(id, text, delta = 0) {
   r.memories = r.memories.slice(0, 5);
 }
 
-function nearResident() {
+function canTalkTo(a) {
+  if (!a.residentId || a.dead || a.onBoard || a.panic) return false;
+  if (dist(p, a) < 65) return true;
+  // The customer and the clerk must face the same counter.
   return (
-    !p.car &&
-    nearest(
-      worldPeople().filter(a => a.residentId && !a.dead && !a.onBoard && a.panic <= 0),
-      65
+    scene &&
+    a.role === 'clerk' &&
+    !a.offDuty &&
+    scene.solids.some(
+      c =>
+        c.type === 'counter' &&
+        a.x >= c.x &&
+        a.x <= c.x + c.w &&
+        a.y <= c.y &&
+        a.y >= c.y - 40 &&
+        p.x >= c.x &&
+        p.x <= c.x + c.w &&
+        p.y >= c.y + c.h &&
+        p.y < c.y + c.h + 60
     )
   );
+}
+
+function nearResident() {
+  if (p.car) return null;
+  const nearby = worldPeople().filter(canTalkTo);
+  return nearby.find(a => a.role === 'clerk' && !a.offDuty) || nearest(nearby);
 }
 
 // Keep the shop roster in sync even when an offer expires while the player is away.
@@ -181,6 +200,7 @@ function hurt(a, n, byPlayer = false) {
 function pedestrianTick(elapsed) {
   const inside = scene;
   try {
+    if (life.company?.leaving != null) leaveWork(elapsed);
     scene = null;
     updateRide();
     walkPeople(people, elapsed, inside?.b.door);

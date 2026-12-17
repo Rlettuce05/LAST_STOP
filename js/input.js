@@ -40,7 +40,7 @@ function availableActions() {
     const nearby = options().filter(a => {
       if (dist(a, p) >= 56 || (shift && ['rob', 'steal'].includes(a.kind))) return false;
       if (scene && ['food', 'ammo', 'shot', 'bank', 'heal', 'job'].includes(a.kind)) {
-        const staff = scene.people.filter(n => n.role === 'clerk');
+        const staff = scene.people.filter(n => n.role === 'clerk' && !n.offDuty);
         if (staff.length && !staff.some(n => !n.dead)) return false;
       }
       return true;

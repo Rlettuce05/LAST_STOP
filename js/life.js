@@ -148,7 +148,7 @@ function openLife(tab = 'overview', target = null) {
   renderLife(tab, target);
 }
 
-function renderLife(tab, target) {
+function renderLife(tab, target, reply) {
   let body = $('lifeBody');
   body.replaceChildren();
   $('lifeTitle').textContent = {
@@ -239,37 +239,44 @@ function renderLife(tab, target) {
       } else add('近くに会話できる住民がいません。');
       return;
     }
+    d = life.districts[blockId(residentLocation(a))];
     add(r.name + ' / ' + r.job + ' / ' + relationship(r) + ' ' + r.friend);
+    const line = reply?.line || recallOuting(r, a);
+    if (line) add('「' + line + '」', 'conversation');
+    if (reply?.place) {
+      const q = reply.place;
+      button(q.name + ' を地図に記す', () => {
+        waypoint = { x: q.x, y: q.y };
+        closeLife();
+      });
+    }
+    body.closest('.modal').scrollTop = 0;
     groupPanel(a, add, button);
     workplaceChat(a, add, button);
     neighborChat(a, add, button);
     localChat(a, add, button);
+    const tip = favoriteStop(r);
+    if (tip && !reply?.place && !a.relief)
+      button('仕事帰りの寄り道を聞く', () => renderLife('social', a, tip));
     if (!p.car)
       for (const other of worldPeople()) {
-        if (
-          !other.residentId ||
-          other === a ||
-          other.dead ||
-          other.onBoard ||
-          other.panic ||
-          dist(p, other) > 65
-        )
-          continue;
+        if (other === a || !canTalkTo(other)) continue;
         button(life.residents[other.residentId].name + ' に話しかける', () => renderLife('social', other));
       }
-    for (let m of r.memories) add('D' + m.day + '：' + m.text, 'muted');
     button('挨拶・近況を話す', () => {
-      if (time - (r.lastTalk ?? -100) < 30) {
-        add('少し時間をおいてから話そう。');
-        return;
-      }
+      if (time - (r.lastTalk ?? -100) < 30)
+        return renderLife('social', a, { line: '少し時間をおいてから話そう。' });
       r.lastTalk = time;
       r.met++;
       remember(a.residentId, '近況を話した', 7);
-      if (d.trade < 65) add('「最近、店の客足が減ってね。」');
-      else if (d.safety < 60) add('「この辺、夜は物騒だよ。」');
-      else add('「仕事は順調？」');
-      add('関係 ' + r.friend);
+      renderLife('social', a, {
+        line:
+          d.trade < 65
+            ? '最近、店の客足が減ってね。'
+            : d.safety < 60
+            ? 'この辺、夜は物騒だよ。'
+            : '仕事は順調？'
+      });
     });
     button('仕事について相談する', () => {
       add(
@@ -287,6 +294,7 @@ function renderLife(tab, target) {
         }
       }
     });
+    for (const m of r.memories) add('D' + m.day + '：' + m.text, 'muted');
     return;
   }
   add(

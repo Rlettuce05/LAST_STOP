@@ -1197,6 +1197,14 @@ body.largeText #maplegend { font-size: 14px; }
   gap: 6px;
 }
 
+#lifeBody .conversation {
+  border-left: 3px solid var(--amber);
+  padding: 6px 10px;
+  line-height: 1.65;
+  color: #fff2ce;
+  background: rgba(245, 185, 66, 0.06);
+}
+
 #lifeBody p,
 #empBody p {
   margin: 6px 0;

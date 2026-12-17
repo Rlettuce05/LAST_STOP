@@ -157,7 +157,15 @@ function clubActions(f, desc, add, own) {
 }
 function together(event, words, line) {
   const a = companion();
-  if (!a || a.panic || dist(a, position()) > 96 || life.company.mode !== 'follow') return;
+  if (
+    !a ||
+    scene ||
+    a.panic ||
+    life.company.leaving != null ||
+    dist(a, position()) > 96 ||
+    life.company.mode !== 'follow'
+  )
+    return;
   const r = life.residents[a.residentId];
   if (!r.shared) r.shared = {};
   if (r.shared[event] !== dayNow()) {
@@ -191,7 +199,14 @@ function neighborChat(a, add, button) {
       });
     }
   }
-  if (a === companion() && !scene && !p.car && !a.onBoard && dist(p, a) < 80) {
+  if (
+    a === companion() &&
+    life.company.leaving == null &&
+    !scene &&
+    !p.car &&
+    !a.onBoard &&
+    dist(p, a) < 80
+  ) {
     button(
       '軽食を分ける　$12',
       () => {
@@ -203,7 +218,7 @@ function neighborChat(a, add, button) {
       cash < 12 || career.hunger >= 100 || life.company.mode !== 'follow'
     );
   }
-  if (r.met && r.friend >= 0) {
+  if (r.met && r.friend >= 0 && r.site == null) {
     const role = growthStage();
     add(
       emp.assets.length

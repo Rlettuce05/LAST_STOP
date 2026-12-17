@@ -414,7 +414,10 @@ function drawMap(ctx, w, h, large) {
     careerMap(ctx, vw, vh, false);
     drawBusinessMap(ctx, vw, vh, false);
     const ally = companion();
-    if (ally) circ(ally.x * scale, ally.y * scale, 3, '#7de6bd', ctx);
+    if (ally) {
+      const q = residentLocation(ally);
+      circ(q.x * scale, q.y * scale, 3, '#7de6bd', ctx);
+    }
 
     const routeTarget = navigationTarget();
     if (routeTarget) {
@@ -543,11 +546,12 @@ function drawMap(ctx, w, h, large) {
   drawLandmarks(ctx, w, h);
   const ally = companion();
   if (ally) {
-    circ(ally.x * sx, ally.y * sy, 5, '#7de6bd', ctx);
+    const q = residentLocation(ally);
+    circ(q.x * sx, q.y * sy, 5, '#7de6bd', ctx);
     txt(
       life.residents[ally.residentId].name,
-      ally.x * sx,
-      ally.y * sy + 16,
+      q.x * sx,
+      q.y * sy + 16,
       '#7de6bd',
       11,
       'center',

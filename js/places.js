@@ -241,7 +241,7 @@ function initPlaces() {
   for (const [kind, x, y, label] of plazas) add('spot-' + x + '-' + y, kind, x, y, label);
   for (const a of people) {
     const r = life.residents[a.residentId];
-    if (r && !a.routine && a.id % 3 === 0) a.color = quarterAt(r.block).coat;
+    if (r && !a.routine && !a.offDuty && a.id % 3 === 0) a.color = quarterAt(r.block).coat;
   }
 }
 function harborRain() {

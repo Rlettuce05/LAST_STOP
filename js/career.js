@@ -915,7 +915,7 @@ function adjustDistrictPay(result) {
 }
 
 function recordShift({ site, bad, count, reason, pay }) {
-  const id = 'site-' + site + '-0';
+  const id = deskClerk(interiors.get(facilities[site]))?.residentId;
   if (life.residents[id])
     remember(id, bad ? '勤務を中断した' : '一緒に勤務した', bad ? -8 : Math.min(12, count * 2));
   journal(reason + ' / ' + pay + 'ドル');
@@ -1100,7 +1100,7 @@ function endWork(ok) {
   if (ok) {
     careerTaskDone();
     if (t.errors) shift.delays = (shift.delays || 0) + 1;
-    let id = 'site-' + career.site + '-0';
+    const id = deskClerk(interiors.get(careerSite()))?.residentId;
     if (life.residents[id]) remember(id, '業務を手伝った', 2);
   } else {
     shift.delays = (shift.delays || 0) + 1;

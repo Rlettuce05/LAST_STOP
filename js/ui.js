@@ -416,7 +416,7 @@ function updateLifeHUD() {
   let a = nearResident();
   if (a && !p.car) {
     const instruction = actionNear();
-    if (!instruction || a.routine)
+    if (!instruction || a.routine || a.role === 'clerk')
       setPrompt(
         (instruction ? '[E] ' + instruction.label + '　' : '') +
           '[T] ' +
@@ -528,21 +528,24 @@ function updateStreetHud() {
   if (career.debt > 0) status.push('未払い $' + career.debt + ' [L]');
   const ally = companion();
   if (ally) {
-    const state = ally.onBoard
-      ? '同乗'
-      : ally.panic
-      ? '退避'
-      : life.company.mode === 'wait'
-      ? '待機'
-      : life.company.mode === 'meet'
-      ? '移動'
-      : '同行';
+    const state =
+      life.company.leaving != null
+        ? '外出準備'
+        : ally.onBoard
+        ? '同乗'
+        : ally.panic
+        ? '退避'
+        : life.company.mode === 'wait'
+        ? '待機'
+        : life.company.mode === 'meet'
+        ? '移動'
+        : '同行';
     status.push(
       '[T] ' +
         life.residents[ally.residentId].name +
         ' ' +
         state +
-        (ally.onBoard ? '' : ' ' + Math.round(dist(position(), ally) / 3) + 'm') +
+        (ally.onBoard ? '' : ' ' + Math.round(dist(position(), residentLocation(ally)) / 3) + 'm') +
         (ally.hp < 32 ? ' 負傷' : '')
     );
   }

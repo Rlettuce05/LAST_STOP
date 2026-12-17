@@ -618,8 +618,9 @@ test('勤務の列は実際に動き、同僚の応援と会計で在庫が減�
     careerStart();
     for (let j = 0; j < 400; j++) update(0.04);
     const staff = scene.people[0];
-    p.x = staff.x - 25;
-    p.y = staff.y;
+    // Stay in the customer area with the queue between us and the clerk.
+    p.x = 635;
+    p.y = 190;
     const customers = scene.people.filter(a => a.customer);
     return [
       customers.length,
@@ -1304,4 +1305,313 @@ test('小画面の地図でタップと拡大、ドラッグ、建物入口、�
     0,
     false
   ]);
+});
+
+test('カウンター越しに連絡先を交換し、勤務後に店員を散歩に誘う。交代中も接客と記憶を分ける', async t => {
+  const page = await street(t);
+  const key = k => page.keyboard.press(k);
+  const click = name => page.getByRole('button', { name, exact: true }).click();
+  const walk = async (k, axis, goal, sign) => {
+    await page.keyboard.down(k);
+    await page.evaluate(
+      ([axis, goal, sign]) => {
+        for (let i = 0; i < 160 && (p[axis] - goal) * sign < 0; i++) update(0.04);
+        updateUI();
+      },
+      [axis, goal, sign]
+    );
+    await page.keyboard.up(k);
+  };
+  await key('f');
+  await key('f');
+  await walk('w', 'y', 498, -1);
+  await walk('a', 'x', 212, -1);
+  await key('e');
+  await walk('d', 'x', 630, 1);
+  await walk('w', 'y', 191, -1);
+  assert.match(await page.locator('#prompt').innerText(), /E.*T.*話す/s);
+  const worker = await page.evaluate(() => {
+    const a = nearResident();
+    return [a.id, a.residentId, dist(p, a) > 65, los(p, a)];
+  });
+  assert.deepEqual(worker.slice(1), ['site-0-0', true, false]);
+  await key('t');
+  await click('挨拶・近況を話す');
+  await click('連絡先を交換する');
+  assert.match(await page.locator('#lifeBody').innerText(), /もう少し仲良く/);
+  await key('Escape');
+  await page.evaluate(() => {
+    advancePassive(31);
+    careerHire(careers[0], facilities[0]);
+    careerStart();
+  });
+  await key('t');
+  await click('挨拶・近況を話す');
+  assert.match(await page.locator('#lifeBody').innerText(), /一緒のシフト/);
+  assert.equal(await page.evaluate(() => inviteResident(nearResident())), false);
+  await key('Escape');
+  await page.evaluate(() => careerEnd('退勤'));
+  await key('t');
+  await click('散歩に誘う');
+  assert.deepEqual(
+    await page.evaluate(() => {
+      const a = companion(),
+        start = { x: a.x, y: a.y };
+      for (let j = 0; j < 24; j++) update(0.04);
+      const moving = dist(a, start) > 65 && scene.people.includes(a);
+      const saved = saveGame() && loadGame();
+      const relief = deskClerk(scene);
+      regularVisit();
+      const result = [
+        moving,
+        saved,
+        companion().id,
+        life.company.leaving,
+        relief.relief,
+        life.residents[relief.residentId].meals,
+        life.residents['site-0-0'].meals || 0
+      ];
+      for (let j = 0; j < 180; j++) update(0.04);
+      return [
+        ...result,
+        scene.people.includes(companion()),
+        people.includes(companion()),
+        dist(companion(), scene.b.door) < 40
+      ];
+    }),
+    [true, true, worker[0], 0, true, 1, 0, false, true, true]
+  );
+  await walk('s', 'y', 493, 1);
+  await walk('a', 'x', 406, -1);
+  await key('e');
+  await walk('d', 'x', 345, 1);
+  assert.equal(await page.evaluate(() => !scene && companion().x > 220), true);
+  await key('t');
+  await click('帰ってもらう');
+  assert.deepEqual(
+    await page.evaluate(() => {
+      saveGame();
+      loadGame();
+      for (let j = 0; j < 120; j++) update(0.04);
+      const room = interiors.get(facilities[0]);
+      const a = deskClerk(room);
+      return [
+        a.id,
+        room.people.filter(n => n.role === 'clerk').length,
+        people.includes(a),
+        life.residents[a.residentId].memories[0].text
+      ];
+    }),
+    [worker[0], 1, false, '散歩の帰りに別れた']
+  );
+});
+
+test('職場への電話では店舗入口を案内し、屋外の目印で同じ人と待ち合わせできる', async t => {
+  const page = await street(t);
+  const key = k => page.keyboard.press(k);
+  const open = async () => {
+    await key('p');
+    await page.getByText('CONTACTS').click();
+  };
+  const id = await page.evaluate(() => {
+    init(42);
+    play();
+    enterBuilding(facilities[0]);
+    const a = deskClerk(scene);
+    Object.assign(life.residents[a.residentId], { contact: true, friend: 14, met: 2 });
+    exitBuilding();
+    const spot = landmarks.find(o => o.i === 5);
+    p.x = spot.x;
+    p.y = spot.y;
+    flagNearPlaces();
+    return a.id;
+  });
+  await open();
+  await page.getByText('現在地を地図に記す').click();
+  assert.equal(await page.evaluate(() => dist(waypoint, facilities[0].door)), 0);
+  await open();
+  await page.getByText('電話する').click();
+  assert.match(await page.locator('#lifeBody').innerText(), /友人/);
+  await key('Escape');
+  await open();
+  await page.locator('#apps button').filter({ hasText: '第八駐車場' }).click();
+  assert.deepEqual(
+    await page.evaluate(() => {
+      const here = dist(residentLocation(companion()), facilities[0].door),
+        target = waypoint;
+      for (let j = 0; j < 750 && life.company.mode === 'meet'; j++) update(0.04);
+      const a = companion();
+      return [here, life.company.mode, dist(a, target) < 24, a.id, people.filter(n => n.id === a.id).length];
+    }),
+    [0, 'wait', true, id, 1]
+  );
+});
+
+test('受付のある全10施設から7つの目印まで往復し、交代が重複しない', async t => {
+  const page = await street(t);
+  assert.deepEqual(
+    await page.evaluate(() => {
+      init(42);
+      play();
+      people = []; // Isolate the walking routes from other residents and events.
+      let count = 0;
+      const failed = [];
+      for (const b of facilities) {
+        const room = interior(b);
+        interiors.set(b, room);
+        const a = deskClerk(room);
+        if (!a) continue;
+        Object.assign(life.residents[a.residentId], { contact: true, friend: 14, met: 2 });
+        for (const spot of landmarks) {
+          const ok = inviteResident(a, { x: spot.x, y: spot.y });
+          for (let j = 0; j < 1100 && life.company?.mode !== 'wait'; j++) {
+            time += 0.1;
+            pedestrianTick(0.1);
+          }
+          const arrived =
+            life.company?.mode === 'wait' && dist(a, spot) < 24 && deskClerk(room) === room.relief;
+          groupCommand('return');
+          for (let j = 0; j < 1600 && a.offDuty; j++) {
+            time += 0.1;
+            pedestrianTick(0.1);
+          }
+          if (
+            !ok ||
+            !arrived ||
+            deskClerk(room) !== a ||
+            people.length ||
+            room.people.filter(n => n.role === 'clerk').length !== 1
+          ) {
+            failed.push([b.name, spot.name]);
+            break;
+          }
+          count++;
+        }
+      }
+      return [count, failed];
+    }),
+    [70, []]
+  );
+});
+
+test('同乗者はラジオや車の衝突に反応し、再開直後に同じ出来事を繰り返さない', async t => {
+  const page = await street(t);
+  assert.deepEqual(
+    await page.evaluate(() => {
+      init(42);
+      play();
+      const a = people.find(n => n.residentId === 'street-1');
+      Object.assign(life.residents[a.residentId], { contact: true, friend: 14, met: 2 });
+      enterExit();
+      p.y = p.car.y = 58;
+      a.x = p.x + 18;
+      a.y = p.y;
+      inviteResident(a);
+      pedestrianTick(0.04);
+      const boarded = a.onBoard;
+      life.street.station = 1;
+      time += 6;
+      updateRide();
+      const music = a.speech.text;
+      cars.push(vehicle(p.x + 240, p.y, 0, '#436044'));
+      keys.add('w');
+      for (let i = 0; i < 80 && !p.car.hit; i++) update(0.04);
+      keys.delete('w');
+      const crash = a.speech.text;
+      time += 1;
+      p.car.hit = time;
+      updateRide();
+      const until = a.speech.until;
+      saveGame();
+      loadGame();
+      time += 5;
+      updateRide();
+      return [
+        boarded,
+        music,
+        crash,
+        companion().speech.until === until,
+        life.residents[a.residentId].memories.filter(m => m.text.includes('ぶつけた')).length
+      ];
+    }),
+    [true, 'この曲、波止場でよく聴いたよ。', '大丈夫？　いったん停めよう。', true, 1]
+  );
+  await page.keyboard.press('t');
+  assert.match(await page.locator('#lifeBody .conversation').innerText(), /次はゆっくり/);
+});
+
+test('10人の寄り道先が街にあり、スマホ幅で話を聞いても現地を訪れるまで発見扱いにならない', async t => {
+  const page = await street(t, { touch: true });
+  await page.setViewportSize({ width: 375, height: 667 });
+  assert.deepEqual(
+    await page.evaluate(() => {
+      init(42);
+      play();
+      const tips = [];
+      for (const b of facilities) {
+        const room = interior(b);
+        interiors.set(b, room);
+        const a = deskClerk(room);
+        if (!a) continue;
+        const r = life.residents[a.residentId];
+        r.met = 1;
+        const tip = favoriteStop(r);
+        if (tip?.place && tip.line.includes(tip.place.name)) tips.push(tip);
+      }
+      enterBuilding(facilities[0]);
+      p.x = 635;
+      p.y = 190;
+      updateUI();
+      return [new Set(tips.map(t => t.line)).size, new Set(tips.map(t => t.place.i)).size];
+    }),
+    [10, 7]
+  );
+  await page.keyboard.press('t');
+  await page.getByText('仕事帰りの寄り道を聞く').tap();
+  assert.match(await page.locator('#lifeBody .conversation').innerText(), /値札/);
+  await page.getByText('第八駐車場 を地図に記す').tap();
+  assert.deepEqual(
+    await page.evaluate(() => [
+      mode,
+      dist(waypoint, placeByBlock.get(5)),
+      life.street.discoveries.includes('seen-5')
+    ]),
+    ['play', 0, false]
+  );
+});
+
+test('店を出る前に予定を取り消せる。交代要員を再利用し、同じ人を二重に配置しない', async t => {
+  const page = await street(t);
+  assert.deepEqual(
+    await page.evaluate(() => {
+      init(42);
+      play();
+      enterBuilding(facilities[0]);
+      const a = deskClerk(scene);
+      Object.assign(life.residents[a.residentId], { contact: true, friend: 14, met: 2 });
+      inviteResident(a);
+      const cover = deskClerk(scene);
+      for (let i = 0; i < 12; i++) update(0.04);
+      const canceled = groupCommand('return') && !life.company && deskClerk(scene) === a;
+      inviteResident(a);
+      const reused = deskClerk(scene) === cover;
+      exitBuilding();
+      for (let i = 0; i < 180; i++) update(0.04);
+      const victim = companion();
+      hurt(victim, 200);
+      update(0.04);
+      saveGame();
+      loadGame();
+      enterBuilding(facilities[0]);
+      return [
+        canceled,
+        reused,
+        !!companion(),
+        !!contactActor(a.residentId),
+        deskClerk(scene).id === cover.id,
+        scene.people.filter(n => n.role === 'clerk').length
+      ];
+    }),
+    [true, true, false, false, true, 1]
+  );
 });
