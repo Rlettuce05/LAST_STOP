@@ -18,7 +18,7 @@
     '探索したい気持ち',
     '没入感',
     '意外性',
-    '親しみやすさ',
+    '人物や場所への愛着',
     '画面の使いやすさ',
     '続きを遊びたい気持ち'
   ];
@@ -30,7 +30,18 @@
     car = null,
     seat = null,
     radio = 0,
-    played = false;
+    played = false,
+    following = false,
+    lastApp = '',
+    discoveries = 0;
+  const finishButton = document.createElement('button');
+  finishButton.type = 'button';
+  finishButton.textContent = '終了して感想を書く';
+  finishButton.style.cssText =
+    'position:fixed;bottom:5px;left:50%;transform:translateX(-50%);font:11px system-ui;padding:4px 7px;z-index:19;background:#172830;color:#fff1ce;border:1px solid #688';
+  finishButton.hidden = true;
+  finishButton.onclick = finish;
+  document.body.append(finishButton);
   const action = key => {
     observations.actions[key] = (observations.actions[key] || 0) + 1;
   };
@@ -38,10 +49,24 @@
     const now = performance.now(),
       dt = now - previous;
     previous = now;
-    if (document.hidden || ['title', 'pause', 'dead'].includes(mode)) return;
+    if (document.hidden) return;
+    if (['title', 'pause', 'dead'].includes(mode)) {
+      finishButton.hidden = mode !== 'pause' || !played;
+      return;
+    }
     if (mode === 'play') played = true;
     if (!played) return;
+    finishButton.hidden = !(mode === 'pause' || (matchMedia('(pointer:coarse)').matches && mode === 'play'));
+    if (mode === 'phone' && typeof phoneReturn !== 'undefined' && phoneReturn !== 'play') return;
     elapsed += Math.min(dt, 500);
+    const app = mode === 'phone' && typeof phoneTab === 'string' ? phoneTab : '';
+    if (app && app !== lastApp) action('app-' + app);
+    lastApp = app;
+    if (life.company && !following) action('outings');
+    following = !!life.company;
+    const found = life.street?.discoveries || [];
+    for (const id of found.slice(discoveries)) action(id.startsWith('seen-') ? 'landmark' : 'object');
+    discoveries = found.length;
     const area = blockId(position());
     if (area !== lastArea) {
       lastArea = area;
@@ -76,9 +101,12 @@
     if (finished || !played) return;
     finished = true;
     clearInterval(timer);
+    finishButton.remove();
     observations.totalSeconds = Math.round(elapsed / 1000);
     observations.discoveries = life.street?.discoveries || [];
-    observations.conversations = Object.values(life.residents).reduce((sum, r) => sum + (r.met || 0), 0);
+    observations.conversations = observations.actions.social || 0;
+    observations.contacts = Object.values(life.residents).filter(r => r.contact).length;
+    observations.returnVisits = observations.places.length - new Set(observations.places).size;
     observations.jobs = stats.jobs;
     observations.shifts = career.shifts;
     mode = 'study';
@@ -87,6 +115,7 @@
     if (typeof audio !== 'undefined' && audio?.suspend) audio.suspend().catch(() => {});
     const dialog = document.createElement('dialog');
     dialog.id = 'experience';
+    dialog.setAttribute('aria-label', '自由プレイの感想');
     dialog.style.cssText =
       'position:fixed;background:#14282d;color:#fff3db;width:min(660px,96vw);padding:26px;max-height:95vh;overflow:auto;line-height:1.7;border:1px solid #687771;user-select:text;touch-action:pan-y';
     const style = document.createElement('style');
