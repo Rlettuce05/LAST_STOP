@@ -982,3 +982,110 @@ test('天気予報と雨の時間が一致し、環境音と雨の描画が街�
     [false, false, true, true, true, true, true, false, false, 0, true]
   );
 });
+
+test('徒歩と運転で配送・回収・特急便を2周し、渋滞から復帰して依頼車を返す', async t => {
+  const page = await street(t);
+  for (const seed of [7, 42]) {
+    const result = await page.evaluate(seed => {
+      init(seed);
+      play();
+      const job = facilities.find(b => b.type === 'job');
+      let retries = 0,
+        quoted = 0;
+      // Only steer with the regular movement keys. The simulation and collisions run for every step.
+      function walk(q, range = 24) {
+        const path = [...findPath(p, q), q];
+        for (let n = 0; n < 1600 && dist(p, q) > range; n++) {
+          while (path.length > 1 && dist(p, path[0]) < 9) path.shift();
+          const dx = path[0].x - p.x,
+            dy = path[0].y - p.y;
+          keys.clear();
+          keys.add('shift');
+          if (Math.abs(dx) > 4) keys.add(dx > 0 ? 'd' : 'a');
+          if (Math.abs(dy) > 4) keys.add(dy > 0 ? 's' : 'w');
+          update(0.04);
+        }
+        keys.clear();
+        if (dist(p, q) > range) throw Error('徒歩で到達できません ' + JSON.stringify([p.x, p.y, q, mode]));
+      }
+      function act(q, kind) {
+        walk(q, 33);
+        const option = availableActions().find(a => a.kind === kind);
+        if (!option) throw Error('選択肢がありません ' + kind);
+        if (actionNear()?.kind === 'select') performAction(option);
+        else interact();
+      }
+      function drive() {
+        const dest = mission.drop,
+          v = p.car;
+        if (!v || v !== mission.vehicle || mission.stage !== 'drop') throw Error('依頼車に乗車できません');
+        // Follow the northbound street, then pass the parked cars on the building side.
+        const trail = [
+          [1692, 1733],
+          [1721, 1692],
+          [1721, 1480],
+          [1721, 1190],
+          [1721, 740],
+          [1721, 550],
+          [1750, 500],
+          [1880, 489],
+          [2020, 486]
+        ].map(([x, y]) => ({ x, y }));
+        let reverse = 0,
+          tryAgain = 0;
+        for (let i = 0; i < 1450 && p.car && mission && mode === 'play'; i++) {
+          while (trail.length > 1 && dist(v, trail[0]) < 26) trail.shift();
+          const turn = wrap(ang(v, trail[0]) - v.dir) - (v.steer || 0) * 0.18;
+          keys.clear();
+          if (v.speed < 0 && time > tryAgain) {
+            reverse = time + 1;
+            tryAgain = time + 4;
+            retries++;
+          }
+          if (time < tryAgain) keys.add(time < reverse ? 's' : 'space');
+          else {
+            if (Math.abs(turn) > 0.04) keys.add(turn > 0 ? 'd' : 'a');
+            if (dist(v, dest) < 58) keys.add('space');
+            else if (v.speed < 64) keys.add('w');
+          }
+          update(0.04);
+        }
+        keys.clear();
+        if (mission || p.car || cars.includes(v))
+          throw Error('回収が完了しません ' + JSON.stringify([v.x, v.y, v.hp]));
+      }
+      for (let i = 0; i < 6; i++) {
+        act(job.door, 'enter');
+        act(
+          scene.actions.find(a => a.kind === 'job'),
+          'job'
+        );
+        quoted += mission.reward;
+        act(scene.exit, 'exit');
+        if (mission.type === 'delivery') {
+          act(mission.pick, 'mission');
+          act(mission.drop, 'mission');
+        } else {
+          walk(mission.pick);
+          enterExit();
+          update(0.04);
+          drive();
+        }
+      }
+      return {
+        earned: stats.earned,
+        jobs: stats.jobs,
+        quoted,
+        wanted,
+        mode,
+        seconds: +time.toFixed(2),
+        retries
+      };
+    }, seed);
+    t.diagnostic(JSON.stringify({ seed, ...result }));
+    assert.equal(result.mode, 'play');
+    assert.equal(result.wanted, 0);
+    assert.equal(result.jobs, 6);
+    assert.equal(result.earned, result.quoted);
+  }
+});
