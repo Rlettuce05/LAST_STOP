@@ -344,6 +344,7 @@ function enterExit() {
   v.driver = 'player';
   v.traffic = false;
   v.police = false;
+  if (life.street.exhibit?.car === v.id) life.street.exhibit = null;
   p.evade = null;
   p.car = v;
   p.x = v.x;

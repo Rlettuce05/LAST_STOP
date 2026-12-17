@@ -451,6 +451,7 @@ function phoneContent(app, { text, head, button, go, leave, openEmp }) {
       break;
     case 'radio':
       head('港の放送局');
+      text(weatherReport());
       ['切る', '波止場 FM', '夜勤便 AM'].forEach((name, n) =>
         button((life.street.station === n ? '●　' : '') + name, () => {
           life.street.station = n;
@@ -481,9 +482,7 @@ function radioStory() {
     isEvening() ? '夜更け食堂から、夜勤のみんなに温かい一皿を。' : '潮待ち通りの塩サイダー、好評発売中。',
     'お便り「' + (station === 1 ? '観覧車がまた回る日を待っています」' : '夜の配達にはこの曲がぴったり」'),
     quarterAt(i).name + ' では ' + districts[i % 5].special + ' に注目です。',
-    isEvening()
-      ? '港の天気。夜明けまで海からの風が続きます。'
-      : '晴れ間が広がる予報です。海沿いは風にご注意を。'
+    weatherReport()
   ];
   return topics[(phase + station) % topics.length];
 }

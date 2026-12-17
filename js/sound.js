@@ -93,6 +93,8 @@ function updateSound() {
   } else silenceMotor();
   if (t >= nextAmbience) {
     nextAmbience = t + 0.64;
+    coastalSound();
+    nearbyVoices();
     const near = nearest(
       cars.filter(v => v.traffic && v.speed > 40),
       300,
@@ -148,5 +150,55 @@ function quarterAmbience() {
   } else if (q === 'city' && phase % 11 === 1) {
     note(788, 788, 0.41, volume, 'sine', pan);
     note(652, 652, 0.43, volume, 'sine', pan, 0.19);
+  }
+}
+
+let coastalNoise = null;
+const heardVoices = new WeakSet();
+function coastalSound() {
+  const t = audio.currentTime,
+    wet = harborRain(),
+    pier = quarterKeys[blockId(position())] === 'pier';
+  if (!coastalNoise || coastalNoise.sampleRate !== audio.sampleRate) {
+    const buffer = audio.createBuffer(1, audio.sampleRate, audio.sampleRate);
+    const data = buffer.getChannelData(0);
+    // A private noise sequence cannot affect saved events, traffic or NPC decisions.
+    let value = 12347;
+    for (let i = 0; i < data.length; i++) {
+      value = Math.imul(value, 16807) >>> 0;
+      data[i] = value / 2147483648 - 1;
+    }
+    coastalNoise = buffer;
+  }
+  const wind = audio.createBufferSource(),
+    filter = audio.createBiquadFilter(),
+    gain = audio.createGain();
+  wind.buffer = coastalNoise;
+  filter.type = 'bandpass';
+  filter.frequency.value = wet ? 2150 : 320 + Math.sin(time * 0.8) * 70;
+  filter.Q.value = 0.7;
+  const volume = (wet ? 0.022 : pier ? 0.041 : 0.018) * (scene ? 0.16 : 1) * masterVolume;
+  gain.gain.setValueAtTime(0, t);
+  gain.gain.linearRampToValueAtTime(volume, t + 0.3);
+  gain.gain.linearRampToValueAtTime(0, t + 0.95);
+  wind.connect(filter).connect(gain).connect(audio.destination);
+  wind.start(t);
+}
+function nearbyVoices() {
+  for (const a of worldPeople()) {
+    const phrase = a.speech;
+    if (!phrase || a.dead || phrase.until <= time || heardVoices.has(phrase)) continue;
+    const d = dist(a, p);
+    if (d > 260) continue;
+    heardVoices.add(phrase);
+    const f = 150 + ((a.id * 37) % 125),
+      pan = (a.x - p.x) / 265,
+      volume = 0.018 * (1 - d / 260);
+    for (let i = 0; i < Math.min(4, Math.ceil(phrase.text.length / 3)); i++) {
+      const end = i % 2 ? f * 0.78 : f * 1.12;
+      note(f, end, 0.105, volume, 'triangle', pan, i * 0.144);
+      note(f * 2, end * 2, 0.09, volume * 0.36, 'sine', pan, i * 0.144);
+    }
+    break;
   }
 }

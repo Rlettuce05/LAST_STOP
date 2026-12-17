@@ -907,3 +907,78 @@ test('7か所すべての目印の間を同行者が徒歩で移動できる', a
   });
   assert.deepEqual(failures, []);
 });
+
+test('夜の品評会では住民が所有車を見に来て、日をまたいでも感想が残る', async t => {
+  const page = await street(t);
+  await page.evaluate(() => {
+    init(42);
+    play();
+    time = 50;
+    const v = cars.find(v => v.owned);
+    Object.assign(v, { x: 285, y: 1018, dir: 0, stripe: true, color: '#366986' });
+    Object.assign(p, { x: 304, y: 1061 });
+    for (let j = 0; j < 160; j++) update(0.04);
+  });
+  await page.keyboard.press('e');
+  await page.getByText(/今夜の品評会に出す/).click();
+  assert.deepEqual(
+    await page.evaluate(() => {
+      for (let j = 0; j < 240; j++) update(0.04);
+      const entry = life.street.exhibit;
+      time = (1440 + 60 - 1060) / 3;
+      const ok = saveGame() && loadGame();
+      const result = [
+        ok,
+        dayNow(),
+        exhibitedCar()?.id === entry.car,
+        new Set(life.street.exhibit.guests).size,
+        life.street.exhibit.notes.length,
+        life.street.exhibit.notes.some(n => n.includes('ライン')),
+        cash
+      ];
+      time = (1440 + 180 - 1060) / 3;
+      result.push(exhibitedCar() === null);
+      loadGame();
+      enterExit();
+      return [...result, p.car?.id === entry.car, life.street.exhibit === null];
+    }),
+    [true, 1, true, 3, 3, true, 250, true, true, true]
+  );
+});
+
+test('天気予報と雨の時間が一致し、環境音と雨の描画が街の乱数を進めない', async t => {
+  const page = await street(t);
+  assert.deepEqual(
+    await page.evaluate(async () => {
+      init(42);
+      play();
+      const before = rngState;
+      const run = async (minutes, volume) => {
+        time = (minutes - 1060) / 3;
+        masterVolume = volume;
+        audio = new OfflineAudioContext(1, 48000, 48000);
+        drawDrizzle();
+        coastalSound();
+        const data = (await audio.startRendering()).getChannelData(0);
+        let energy = 0;
+        for (const x of data) energy += x * x;
+        return [harborRain(), weatherReport().includes('雨'), energy];
+      };
+      const dry = await run(1199, 0.7),
+        wet = await run(1200, 0.7),
+        muted = await run(1320, 0);
+      return [
+        dry[0],
+        dry[1],
+        dry[2] > 0,
+        wet[0],
+        wet[1],
+        wet[2] > 0,
+        wet[2] !== dry[2],
+        ...muted,
+        rngState === before
+      ];
+    }),
+    [false, false, true, true, true, true, true, false, false, 0, true]
+  );
+});

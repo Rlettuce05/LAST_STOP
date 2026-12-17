@@ -207,7 +207,12 @@ function drawPlaces() {
           circ(1595 + 66 * Math.cos(a), 876 + 66 * Math.sin(a), 4, '#ffe39b');
       }
     }
-    if (o.i === 5 && (hours >= 19 || hours < 3)) {
+    if (o.i === 5 && showNight() != null) {
+      const car = exhibitedCar();
+      if (car) {
+        outline(car.x - 31, car.y - 31, 62, 62, '#ffdf8f', 1.6);
+        txt('出展中　No.' + car.id, car.x, car.y - 39, '#fff0c6', 12, 'center', 750);
+      }
       for (let i = 0; i < 4; i++) {
         const u = 165 + 80 * i;
         line(u, 967, u + 65, 967, '#815f44', 1.5);
@@ -229,4 +234,23 @@ function drawPlaces() {
     }
   }
   if (dark) for (const lamp of streetProps) if (visible(lamp)) glow(lamp.x, lamp.y, 66, '#ffce7054');
+}
+
+function drawDrizzle() {
+  if (!harborRain()) return;
+  rect(0, 0, Vw, Vh, '#243f571c');
+  if (preferences.light || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  g.save();
+  g.strokeStyle = '#deecee55';
+  g.lineWidth = 1;
+  g.beginPath();
+  const count = Math.min(210, Math.floor((Vw * Vh) / 5900));
+  for (let i = 0; i < count; i++) {
+    const x = ((i * 233 + time * 93 + WW - cam.x) % (Vw + 24)) - 12;
+    const y = ((i * 137 + time * (430 + (i % 5) * 35) + WH - cam.y) % (Vh + 24)) - 12;
+    g.moveTo(x, y);
+    g.lineTo(x + 2, y + 10);
+  }
+  g.stroke();
+  g.restore();
 }

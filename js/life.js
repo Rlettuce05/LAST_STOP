@@ -236,6 +236,19 @@ function renderLife(tab, target) {
     workplaceChat(a, add, button);
     neighborChat(a, add, button);
     localChat(a, add, button);
+    if (!p.car)
+      for (const other of worldPeople()) {
+        if (
+          !other.residentId ||
+          other === a ||
+          other.dead ||
+          other.onBoard ||
+          other.panic ||
+          dist(p, other) > 65
+        )
+          continue;
+        button(life.residents[other.residentId].name + ' に話しかける', () => renderLife('social', other));
+      }
     for (let m of r.memories) add('D' + m.day + '：' + m.text, 'muted');
     button('挨拶・近況を話す', () => {
       if (time - (r.lastTalk ?? -100) < 30) {

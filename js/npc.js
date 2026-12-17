@@ -260,7 +260,7 @@ function walkPeople(list, elapsed, outside) {
       continue;
     }
     if (!scene && (companyStep(a, dt, outside) || reactionStep(a, dt))) continue;
-    if (!scene && clubStep(a, dt)) continue;
+    if (!scene && (clubStep(a, dt) || showStep(a, dt))) continue;
     if (routineStep(a, dt)) continue;
     if (a.route) {
       let q = a.route[a.idx];

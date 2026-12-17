@@ -295,7 +295,7 @@ function drawCar(v) {
   g.restore();
 }
 
-function drawActor(a, player = false) {
+function drawActor(a, player = false, showName = false) {
   if (a.onBoard) return;
   g.save();
   g.translate(a.x, a.y);
@@ -377,7 +377,7 @@ function drawActor(a, player = false) {
   }
   if (!player && a.panic > 0 && !a.cityKind && a.role !== 'cop')
     txt('!', a.x, a.y - 18, '#f3df9a', 13, 'center', 900);
-  if (!player && !a.dead && a.residentId && !p.car && dist(a, p) < 95) {
+  if (showName) {
     let r = life.residents[a.residentId];
     if (r) txt(r.name, a.x, a.y - 23, '#f5e8c7', 10, 'center', 700);
   }
@@ -593,6 +593,7 @@ function renderWorld() {
   }
   careerDraw();
   let b = worldPeople();
+  const speaker = nearResident();
   for (let a of b) if (a.dead) drawActor(a);
   for (let d of worldDrops()) {
     rect(d.x - 7, d.y - 4, 14, 8, '#a4ce91');
@@ -608,7 +609,7 @@ function renderWorld() {
       Math.abs(a.x - cam.x) < Vw / (2 * zoom) + 30 &&
       Math.abs(a.y - cam.y) < Vh / (2 * zoom) + 30
     )
-      drawActor(a);
+      drawActor(a, false, a === speaker);
   if (!p.car) drawActor(p, true);
   drawStreetVoices();
   for (let q of bullets) line(q.px, q.py, q.x, q.y, '#f6db9d', 1.8);
@@ -623,6 +624,7 @@ function renderWorld() {
     let hour = ((1060 + time * 3) % 1440) / 60,
       night =
         hour > 19 ? Math.min(0.25, (hour - 19) * 0.05) : hour < 6 ? Math.min(0.25, (6 - hour) * 0.05) : 0;
+    drawDrizzle();
     if (night) rect(0, 0, Vw, Vh, `rgba(16,35,65,${night})`);
   }
   if (p.hurt > 0) {
