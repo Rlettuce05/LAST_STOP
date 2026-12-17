@@ -44,8 +44,25 @@ for (const version of ['A', 'B'])
       await page.getByText('RADIO', { exact: true }).tap();
       await page.waitForTimeout(240);
       await page.locator('#phoneClose').tap();
-      await page.getByText('終了して感想を書く').tap();
-    } else await page.keyboard.press('F2');
+    }
+    await page.evaluate(isNew => {
+      const e = spawnCityEvent(isNew ? 'breakdown' : 'aid', 6);
+      e.nextWitness = time + 10;
+      p.x = e.victim.x + 12;
+      p.y = e.victim.y;
+      if (isNew) requestResponse(spawnCityEvent('aid', 19), people[0]);
+    }, mobile);
+    if (mobile) {
+      await page.locator('#phoneButton').tap();
+      await page.getByText('CITY NEWS', { exact: true }).tap();
+      await page.getByText('ロードサービスを呼ぶ', { exact: true }).tap();
+      await page.waitForTimeout(250);
+    }
+    await page.keyboard.press('e');
+    await page.waitForFunction(() => eventStats.helped === 1);
+    await page.waitForTimeout(220);
+    if (mobile) await page.getByText('終了して感想を書く').tap();
+    else await page.keyboard.press('F2');
     await page.locator('#experience').waitFor();
     await page.locator('textarea').first().fill('自動動作確認用');
     await page.locator('select').first().selectOption('4');
@@ -59,6 +76,8 @@ for (const version of ['A', 'B'])
     assert.equal(data.ratings[0][1], '4');
     assert.equal(data.actions.ride, 1);
     if (mobile) assert.equal(data.actions['app-radio'], 1);
+    assert.equal(data.actions['incident-call'] || 0, mobile ? 1 : 0);
+    assert.equal(data.actions['direct-help'], 1);
     assert.match(data.revision, /^[0-9a-f]{40}$/);
     assert.equal(await page.evaluate(() => localStorage.getItem('laststop-city-v2')), 'isolated-test');
   });

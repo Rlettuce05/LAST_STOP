@@ -22,6 +22,8 @@
     '画面の使いやすさ',
     '続きを遊びたい気持ち'
   ];
+  const reported = new Set();
+  let helped = 0;
   let elapsed = 0,
     previous = performance.now(),
     lastArea = -1,
@@ -67,6 +69,17 @@
     const found = life.street?.discoveries || [];
     for (const id of found.slice(discoveries)) action(id.startsWith('seen-') ? 'landmark' : 'object');
     discoveries = found.length;
+    // Only the player's actions count. Autonomous calls and handoffs can happen off camera.
+    for (const e of cityEvents) {
+      if (!e.dispatch?.byPlayer || reported.has(e.id)) continue;
+      reported.add(e.id);
+      action('incident-call');
+    }
+    if (eventStats.helped > helped) {
+      observations.actions['direct-help'] =
+        (observations.actions['direct-help'] || 0) + eventStats.helped - helped;
+    }
+    helped = eventStats.helped;
     const area = blockId(position());
     if (area !== lastArea) {
       lastArea = area;
