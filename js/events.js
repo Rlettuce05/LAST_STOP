@@ -452,7 +452,9 @@ function cityUpdate(dt) {
       if (hostile && (!target || dist(a, p) < dist(a, target))) target = p;
       if (target) {
         let d = dist(a, target);
-        if (d > 155 || !los(a, target)) citySteer(a, target, 87, dt, true);
+        a.sight = d <= 155 && los(a, target);
+        if (target === p) a.alertUntil = time + 0.32;
+        if (!a.sight) citySteer(a, target, 87, dt, true);
         else {
           a.dir = ang(a, target);
           if (a.cool <= 0) {

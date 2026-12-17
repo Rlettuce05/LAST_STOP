@@ -46,7 +46,8 @@ function scenario({ policy, seed, days }) {
     if (scene?.b === b) return;
     if (scene) exitBuilding();
     go(b.door);
-    enterBuilding(b);
+    // Trading from the doorway is allowed after hours. Do not enter closed shops.
+    if (mayEnter(b)) enterBuilding(b);
   }
   function leave() {
     if (scene) exitBuilding();
@@ -259,6 +260,8 @@ function scenario({ policy, seed, days }) {
         dead,
         deathRatio: dead / residents.length,
         traffic: cars.filter(v => v.traffic).length,
+        actors: people.length + [...interiors.values()].reduce((n, r) => n + r.people.length, 0),
+        saveBytes: new TextEncoder().encode(snapshotWorld()).length,
         safety: average(life.districts.map(d => d.safety)),
         trade: average(life.districts.map(d => d.trade)),
         districts: life.districts.map(d => [d.trade, d.safety]),

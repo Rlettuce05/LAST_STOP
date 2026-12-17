@@ -306,3 +306,9 @@
     margin-top: 68px;
   }
 }
+
+@media (pointer: coarse) {
+  #hud.explore.driving .street-tools button[data-key] {
+    display: none;
+  }
+}

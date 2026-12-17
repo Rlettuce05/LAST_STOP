@@ -214,7 +214,9 @@ function walkPeople(list, elapsed, outside) {
         continue;
       }
       let d = dist(a, p);
-      if (d > 165 || !los(a, p)) steer(a, p, 140 + 10 * wanted, dt, true);
+      a.alertUntil = time + 0.32;
+      a.sight = d <= 165 && los(a, p);
+      if (!a.sight) steer(a, p, 140 + 10 * wanted, dt, true);
       else {
         a.dir = ang(a, p);
         if (a.cool < 0) {

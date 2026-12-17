@@ -774,3 +774,136 @@ test('地元企業と外部資本で商品、従業員、地域への影響が�
     ]
   );
 });
+
+test('短い入力でも動作し、回避は壁で止まる。視線が通らない間は追跡になる', async t => {
+  const page = await street(t);
+  await page.mouse.click(710, 360);
+  assert.equal(await page.evaluate(() => p.attackAt === time && p.cool > 0), true);
+  await page.keyboard.press('q');
+  assert.equal(await page.evaluate(() => !!p.evade), true);
+  assert.deepEqual(
+    await page.evaluate(() => {
+      const origin = p.x;
+      for (let i = 0; i < 6; i++) update(0.04);
+      const end = p.x;
+      evade();
+      const result = [end < origin - 59, !p.evade];
+      enterBuilding(facilities[0]);
+      p.x = 635;
+      p.y = 174;
+      p.dir = Math.PI / 2;
+      time += 2;
+      evade();
+      stepEvade(0.2);
+      result.push(p.y >= 167 && !blocked(p.x, p.y, p.r));
+      const cop = actor(635, 72, 'cop');
+      scene.people.push(cop);
+      wanted = 1;
+      pedestrianTick(0.04);
+      result.push(!cop.sight && cop.alertUntil > time);
+      cop.x = 500;
+      cop.y = 185;
+      pedestrianTick(0.04);
+      return [...result, cop.sight];
+    }),
+    Array(5).fill(true)
+  );
+});
+test('近くの所有車を塗装し、保存後も色とラインを保持できる', async t => {
+  const page = await street(t);
+  await page.keyboard.press('l');
+  await page.getByText('車両・ロードサービス', { exact: true }).last().click();
+  await page.getByText(/車体の色とライン/).click();
+  await page.getByText('茜', { exact: true }).click();
+  await page.getByText('ラインの切替').click();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('k');
+  await page.reload();
+  await page.keyboard.press('Enter');
+  assert.deepEqual(await page.evaluate(() => [nearCar().owned, nearCar().color, nearCar().stripe, cash]), [
+    true,
+    '#e26d4b',
+    true,
+    250
+  ]);
+});
+test('競合店を引き継いでも同業の商圏は残り、平時の回復だけでは景気が一律に最大化しない', async t => {
+  const page = await street(t);
+  assert.deepEqual(
+    await page.evaluate(() => {
+      const shops = empSites().filter(o => o.b.type === 'shop');
+      const i = shops[1].i,
+        a = { i: shops[0].i, level: 1, staff: 2, damage: 0, plan: 'steady', planUntil: 10 };
+      emp.assets.push(a);
+      const alone = empForecast(a).sales;
+      emp.rivals[0].sites.push(i);
+      const previous = empForecast(a).sales;
+      emp.rivals[0].sites.pop();
+      emp.assets.push({ i, staff: 1 });
+      const after = empForecast(a).sales;
+      life.districts[3].trade = 98;
+      time += 480 * 30;
+      tickDistrictRecovery();
+      return [
+        previous < alone,
+        after === previous,
+        life.districts[3].trade,
+        life.districts[0].trade,
+        life.districts[2].trade
+      ];
+    }),
+    [true, true, 98, 78, 86]
+  );
+});
+
+test('タッチでの乗降に合わせて操作が切り替わり、ホーン・ライト・会話を使っても降車時に攻撃しない', async t => {
+  const page = await street(t, { touch: true, live: true });
+  await page.setViewportSize({ width: 360, height: 640 });
+  const tap = key => page.locator('#touch [data-key="' + key + '"]').tap();
+  await tap('f');
+  assert.equal(await page.locator('#touch [data-key="fire"]').innerText(), 'ホーン');
+  await tap('fire');
+  await tap('r');
+  await tap('q');
+  assert.deepEqual(await page.evaluate(() => [mode, !!p.car.hornAt, p.car.lamps != null]), [
+    'life',
+    true,
+    true
+  ]);
+  await page.locator('#lifeClose').tap();
+  await tap('f');
+  assert.deepEqual(await page.evaluate(() => [!p.car, keys.has('fire'), wanted, p.cool]), [
+    true,
+    false,
+    0,
+    0
+  ]);
+  assert.equal(await page.locator('#touch [data-key="fire"]').innerText(), '攻撃');
+});
+
+test('7か所すべての目印の間を同行者が徒歩で移動できる', async t => {
+  const page = await street(t);
+  const failures = await page.evaluate(() => {
+    init(42);
+    play();
+    const failed = [],
+      a = people[1];
+    Object.assign(life.residents[a.residentId], { contact: true, met: 1, friend: 14 });
+    for (const from of landmarks)
+      for (const to of landmarks)
+        if (from !== to) {
+          Object.assign(a, { x: from.x, y: from.y, path: [], pathT: 0 });
+          life.company = null;
+          const q = { x: to.x, y: to.y };
+          inviteResident(a, q);
+          for (let i = 0; i < 300 && life.company.mode === 'meet'; i++) {
+            time += 0.2;
+            companyStep(a, 0.2, null);
+          }
+          if (life.company.mode !== 'wait' || dist(a, q) > 30 || blocked(a.x, a.y, a.r))
+            failed.push([from.name, to.name]);
+        }
+    return failed;
+  });
+  assert.deepEqual(failures, []);
+});

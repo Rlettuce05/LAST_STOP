@@ -475,6 +475,15 @@ function streetKey(key) {
 }
 $('hudToggle').onclick = () => streetKey('v');
 $('soundToggle').onclick = () => streetKey('u');
+const drivingButtons = {
+  q: { key: 't', label: '会話' },
+  fire: { key: 'c', label: 'ホーン' },
+  r: { key: 'x', label: 'ライト' },
+  weapon: { key: 'l', label: '車両' }
+};
+const drivingLabels = [...document.querySelectorAll('#touch [data-key]')]
+  .filter(b => drivingButtons[b.dataset.key])
+  .map(button => ({ button, normal: button.textContent, driving: drivingButtons[button.dataset.key].label }));
 function updateStreetHud() {
   const root = $('hud'),
     status = [];
@@ -482,6 +491,13 @@ function updateStreetHud() {
   lastCash = cash;
   root.classList.toggle('explore', !hudFull);
   root.classList.toggle('driving', !!p.car);
+  const runningControl = document.querySelector('#touch [data-key="shift"]');
+  runningControl.textContent = p.car ? '徐行' : '走る';
+  for (const { button, normal, driving } of drivingLabels) {
+    const label = p.car ? driving : normal;
+    if (button.textContent !== label) button.textContent = label;
+  }
+  document.querySelector('#touch [data-key="q"]').disabled = !p.car && p.evadeUntil > time;
   root.classList.toggle(
     'inDanger',
     !!(wanted || p.hurt || p.hp < 35 || p.weapon !== 1 || p.cool > 0 || mouse.down || keys.has('fire'))

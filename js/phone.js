@@ -154,6 +154,9 @@ function phoneScreen(app) {
     head('街を歩く');
     text('WASD または矢印で移動　Shift で走る　E で調べる・入店　T で会話や同行');
     text('F で乗り降り　W で加速　S で後退　A / D でハンドル　Space でブレーキ　C でホーン　X でライト');
+    head('アクション');
+    text('クリックで攻撃　1〜3 で装備を切替　R で装填　Q で短く回避。移動していない時は後方へ退きます。');
+    text('赤い弧は相手の視線が通った合図です。建物などを挟むと追跡表示に変わります。');
     head('暮らし');
     text('P スマホ　M 地図　J 仕事　B 経営　L 生活・資産　H 出頭');
     text('V 表示切替　U 音声　K 保存　Esc ポーズ・戻る');
@@ -243,6 +246,7 @@ function phoneContent(app, { text, head, button, go, leave, openEmp }) {
           button(
             o.choice + (o.cost ? ' $' + o.cost : ''),
             () => {
+              if (o.kind === 'sale' && !confirm(o.title + '　' + o.choice + ' で手放しますか？')) return;
               if (o.cost && !confirm(o.choice + ' に $' + o.cost + ' 支払いますか？')) return;
               resolveOffer(o, true);
               refresh();

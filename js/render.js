@@ -263,6 +263,7 @@ function drawCar(v) {
     rect(-3, -10, 6, 7, Math.floor(time * 8) % 2 ? '#ed7770' : '#7e514d');
     rect(-3, 3, 6, 7, Math.floor(time * 8) % 2 ? '#526d87' : '#7fbaff');
   }
+  if (v.stripe) rect(-25, -3, 50, 3, '#fae8be');
   if (v.club === 0) {
     rect(-23, -5, 46, 3, '#ffda85');
     rect(-23, 2, 46, 3, '#ffda85');
@@ -331,9 +332,34 @@ function drawActor(a, player = false) {
     rect(1, -6, 7, 12, '#293f57');
     rect(7, -4, 12, 4, '#29353a');
   }
-  if (player && p.weapon !== 1) {
-    rect(8, -2, p.weapon === 3 ? 20 : 13, 4, '#243437');
+  if (player) {
+    const phase = (time - p.attackAt) / 0.2;
+    if (p.weapon !== 1) {
+      const length = p.weapon === 3 ? 20 : 13;
+      const kick = phase >= 0 && phase < 1 ? (1 - phase) * (p.weapon === 3 ? 6 : 3) : 0;
+      rect(8 - kick, -2, length, 4, '#243437');
+      if (kick > 1.5) circ(8 + length - kick, 0, kick, '#ffda88');
+    } else if (phase >= 0 && phase < 1) {
+      const reach = Math.sin(phase * Math.PI) * 14;
+      rect(6, -8, reach + 5, 5, c);
+      circ(12 + reach, -5, 4, '#efd2a6');
+    }
+    if (p.evade) {
+      g.strokeStyle = '#a0ecd2';
+      g.lineWidth = 2;
+      g.beginPath();
+      const angle = p.evade.dir - p.dir;
+      g.arc(0, 0, 19, angle - 1, angle + 1);
+      g.stroke();
+    }
+  } else if (a.alertUntil > time) {
+    g.strokeStyle = a.sight ? '#ff8778' : '#f6d589';
+    g.lineWidth = 2.5;
+    g.beginPath();
+    g.arc(0, 0, 17, -0.75, 0.75);
+    g.stroke();
   }
+  if (!player && time - a.struckAt < 0.16) outline(-12, -12, 24, 24, '#fff3cd', 2);
   if (player) {
     g.strokeStyle = '#fff2c8';
     g.lineWidth = 1;
@@ -343,7 +369,14 @@ function drawActor(a, player = false) {
   }
   g.restore();
   if (!player && a.cityKind === 'injured') txt('+', a.x, a.y - 18, '#a5e3f0', 15, 'center', 900);
-  if (!player && a.panic > 0 && !a.cityKind) txt('!', a.x, a.y - 18, '#f3df9a', 13, 'center', 900);
+  if (!player && a.alertUntil > time) {
+    const height = a.role === 'cop' ? 100 : a.cityKind === 'fighter' ? 85 : a.cityKind === 'patrol' ? 75 : 65;
+    rect(a.x - 14, a.y - 23, 28, 3, '#182f36');
+    rect(a.x - 14, a.y - 23, 28 * clamp(a.hp / height, 0, 1), 3, a.sight ? '#ff897a' : '#f6d589');
+    txt(a.sight ? '警戒' : '追跡', a.x, a.y - 27, '#fff0be', 10, 'center', 800);
+  }
+  if (!player && a.panic > 0 && !a.cityKind && a.role !== 'cop')
+    txt('!', a.x, a.y - 18, '#f3df9a', 13, 'center', 900);
   if (!player && !a.dead && a.residentId && !p.car && dist(a, p) < 95) {
     let r = life.residents[a.residentId];
     if (r) txt(r.name, a.x, a.y - 23, '#f5e8c7', 10, 'center', 700);
@@ -736,7 +769,12 @@ function drawBusinessMap(ctx, w, h, large) {
 
 function renderImpact() {
   if (mode !== 'play') return;
-  if (time - p.attackAt < 0.13) txt('›', Vw / 2 + 32, Vh / 2 + 6, '#ffd77c', 24, 'center');
+  if (!p.car && p.evadeUntil > time) {
+    const x = Vw / 2 + (p.x - cam.x) * zoom,
+      y = Vh / 2 + (p.y - cam.y) * zoom + 24;
+    rect(x - 15, y, 30, 3, '#1b353c');
+    rect(x - 15, y, 30 * clamp(1 - (p.evadeUntil - time) / 1.25, 0, 1), 3, '#a0ecd2');
+  }
   if (time - p.damageAt < 0.42)
     txt('HP ' + Math.ceil(p.hp), Vw / 2, Vh / 2 - 45, '#ff9980', 16, 'center', 800);
   if (impactFlash > 0)

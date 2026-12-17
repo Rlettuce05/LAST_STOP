@@ -243,6 +243,7 @@ function handleGameKey(k) {
   else if (k === 'e') interact();
   else if (k === 'f') enterExit();
   else if (k === 'r') reload();
+  else if (k === 'q') evade();
   else if (k === 'weapon') equip(p.weapon === 1 ? 2 : p.weapon === 2 && p.hasShot ? 3 : 1);
   else if (['1', '2', '3'].includes(k)) equip(+k);
   else return false;
@@ -378,6 +379,7 @@ canvas.addEventListener('pointerdown', e => {
   mouse.active = true;
   mouse.down = true;
   canvas.setPointerCapture(e.pointerId);
+  pressAttack();
 });
 
 addEventListener('pointerup', () => (mouse.down = false));
@@ -394,17 +396,25 @@ for (let b of document.querySelectorAll('[data-key]')) {
     e.preventDefault();
     if (mode !== 'play') return;
     b.setPointerCapture(e.pointerId);
+    const driveKey = p.car && drivingButtons[k];
+    if (driveKey) {
+      keyAction(driveKey.key);
+      return;
+    }
     keys.add(k);
     keyAction(k);
     if (k === 'fire' && !p.car) {
       let a = nearest(
-        worldPeople().filter(a => !a.dead && !a.onBoard),
+        worldPeople().filter(
+          a => !a.dead && !a.onBoard && (!life.company || a.residentId !== life.company.id)
+        ),
         240
       );
       if (a) {
         p.dir = ang(p, a);
         mouse.active = false;
       }
+      pressAttack();
     }
   });
   for (let t of ['pointerup', 'pointercancel', 'lostpointercapture'])

@@ -206,6 +206,19 @@ function empRepay(n) {
   empLog('融資返済 $' + v);
 }
 
+// A buyout changes who gets paid. It does not create another pool of customers.
+function marketOverlap(a) {
+  const b = facilities[a.i],
+    sector = type => (['shop', 'cafe'].includes(type) ? 'food' : 'transport');
+  const sites = [...emp.assets.filter(o => o.staff).map(o => o.i), ...emp.rivals.flatMap(r => r.sites)];
+  return sites.reduce((weight, i) => {
+    if (i === a.i) return weight;
+    const other = facilities[i];
+    if (b.type === other.type || blockId(b.door) === blockId(other.door)) return weight + 1;
+    if (sector(b.type) !== sector(other.type)) return weight;
+    return weight + (dist(b.door, other.door) < 1150 ? 0.8 : 0.4);
+  }, 0);
+}
 function empForecast(a) {
   let b = facilities[a.i],
     d = life.districts[blockId(b.door)],
@@ -216,6 +229,7 @@ function empForecast(a) {
           .length,
       0
     );
+  const overlap = marketOverlap(a);
   let sales = Math.round(
     ((enterpriseTypes[b.type].base *
       1.3 *
@@ -223,12 +237,12 @@ function empForecast(a) {
       (0.55 + (0.45 * d.safety) / 100) *
       (1 + 0.4 * (a.level - 1)) *
       Math.min(1.2, a.staff * 0.58)) /
-      (1 + near * 0.16)) *
+      (1 + overlap * 0.18)) *
       (1 - a.damage / 120) *
       businessFactor(a)
   );
   let wages = a.staff * 28;
-  return { sales, wages, net: sales - wages - 12, near };
+  return { sales, wages, net: sales - wages - 12, near, overlap };
 }
 
 function empDaily(day) {
@@ -453,7 +467,9 @@ function empRender() {
         f.sales +
         '・人件費 ' +
         f.wages +
-        '・固定費12）'
+        '・固定費12） / 商圏の重なりによる売上減 ' +
+        Math.round(100 - 100 / (1 + 0.18 * f.overlap)) +
+        '%'
     );
     btn('雇用 $120', () => empHire(a), a.staff >= 3 || cash < 120);
     btn(

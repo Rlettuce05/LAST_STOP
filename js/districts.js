@@ -142,7 +142,7 @@ function resolveOffer(o, accept) {
     empRemove(a);
     cash = balance + amount;
     buyer.sites.push(a.i);
-    if(scene?.b===facilities[a.i])frontDesk();
+    if (scene?.b === facilities[a.i]) frontDesk();
     buyer.capital -= amount;
     result = buyer.name + ' に譲渡 +$' + amount;
   } else if (o.kind === 'friend' && r && !r.dead) {
@@ -305,7 +305,14 @@ function renderStrategy(head, text, btn) {
   for (const o of life.offers) {
     head(o.title + ' / D' + (o.due + 1) + 'まで');
     text(o.detail);
-    btn(o.choice + (o.cost ? ' $' + o.cost : ''), () => resolveOffer(o, true), cash < o.cost);
+    btn(
+      o.choice + (o.cost ? ' $' + o.cost : ''),
+      () => {
+        if (o.kind === 'sale' && !confirm(o.title + '　' + o.choice + ' で手放しますか？')) return;
+        resolveOffer(o, true);
+      },
+      cash < o.cost
+    );
     btn('見送る', () => resolveOffer(o, false));
   }
   head('運営記録');

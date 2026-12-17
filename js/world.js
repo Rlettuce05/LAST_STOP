@@ -1,6 +1,6 @@
 'use strict';
 
-const BUILD_VERSION = 'REBUILD 05',
+const BUILD_VERSION = 'REBUILD 06',
   FUEL_DISTANCE = 520,
   SHIFT_NOTICE = 60,
   SHIFT_LATE = 90,
@@ -401,7 +401,7 @@ function interior(b) {
         'site-' + facilities.indexOf(b) + '-' + i,
         blockId(b.door),
         a.role === 'clerk' ? '店員・職員' : '常連客'
-      ).site = facilities.indexOf(b))
+      ).site = a.role === 'clerk' ? facilities.indexOf(b) : null)
   );
   return s;
 }
@@ -409,9 +409,10 @@ function interior(b) {
 const interiors = new Map();
 
 function enterBuilding(b) {
-  if (p.car) return;
+  if (p.car || !mayEnter(b)) return;
   p.seat = null;
   streetSound('bell', b.door);
+  p.evade = null;
   scene = interiors.get(b) || interior(b);
   interiors.set(b, scene);
   p.x = 400;
@@ -427,6 +428,7 @@ function enterBuilding(b) {
 }
 
 function exitBuilding() {
+  p.evade = null;
   let b = scene.b;
   scene = null;
   p.x = b.door.x;
@@ -696,7 +698,8 @@ function updateWorld(dt) {
       dy = (keys.has('s') || keys.has('arrowdown') ? 1 : 0) - (keys.has('w') || keys.has('arrowup') ? 1 : 0),
       d = Math.hypot(dx, dy);
     p.moving = false;
-    if (d) {
+    if (p.evade) stepEvade(dt);
+    else if (d) {
       p.seat = null;
       let s = (keys.has('shift') ? 230 : 150) * (career.hunger < 15 ? 0.63 : career.hunger < 35 ? 0.82 : 1);
       const oldX = p.x,
@@ -712,7 +715,7 @@ function updateWorld(dt) {
     }
     if (mouse.active)
       p.dir = Math.atan2(cam.y + (mouse.y - Vh / 2) / zoom - p.y, cam.x + (mouse.x - Vw / 2) / zoom - p.x);
-    if (mouse.down || keys.has('fire')) {
+    if (!p.evade && (mouse.down || keys.has('fire'))) {
       p.seat = null;
       attack();
     }

@@ -318,6 +318,7 @@ function enterExit() {
         v.traffic = false;
         v.speed = 0;
         updateRide();
+        updateStreetHud();
         return;
       }
     }
@@ -343,10 +344,12 @@ function enterExit() {
   v.driver = 'player';
   v.traffic = false;
   v.police = false;
+  p.evade = null;
   p.car = v;
   p.x = v.x;
   p.y = v.y;
   p.reload = 0;
+  updateStreetHud();
 }
 
 function garageFuelTarget() {
@@ -627,6 +630,9 @@ function fleetMenu(add, button) {
       add('作業中 / 残り ' + Math.ceil(v.service.due - time) + '秒');
       continue;
     }
+    if (!v.dead && !scene && dist(p, v) < 85 && Math.abs(v.speed) < 1) {
+      button('車体の色とラインを選ぶ', () => renderLife('paint', v));
+    }
     for (const [kind, item] of Object.entries(services))
       button(
         item.label + ' / $' + item.cost + ' ・ ' + item.delay + '秒',
@@ -652,4 +658,60 @@ function fleetMenu(add, button) {
       !!v.driver
     );
   }
+}
+
+function paintMenu(v, add, button) {
+  if (
+    !v?.owned ||
+    !cars.includes(v) ||
+    v.service ||
+    v.dead ||
+    scene ||
+    dist(v, p) > 85 ||
+    Math.abs(v.speed) >= 1
+  )
+    return;
+  $('lifeTitle').textContent = '車体のカスタマイズ';
+  const preview = document.createElement('canvas');
+  preview.width = 320;
+  preview.height = 110;
+  preview.style.maxWidth = '100%';
+  preview.setAttribute('aria-label', '塗装のプレビュー');
+  $('lifeBody').append(preview);
+  const ctx = preview.getContext('2d');
+  const paint = () => {
+    ctx.fillStyle = '#16252d';
+    ctx.fillRect(0, 0, 320, 110);
+    ctx.fillStyle = v.color;
+    ctx.fillRect(65, 15, 190, 80);
+    ctx.fillStyle = '#334550';
+    ctx.fillRect(99, 21, 24, 68);
+    ctx.fillRect(188, 21, 30, 68);
+    if (v.stripe) {
+      ctx.fillStyle = '#fae8be';
+      ctx.fillRect(65, 44, 190, 9);
+    }
+    ctx.fillStyle = '#fbe4a2';
+    ctx.fillRect(244, 21, 11, 14);
+    ctx.fillRect(244, 75, 11, 14);
+  };
+  paint();
+  add('所有車 No.' + v.id + '　塗装とラインの変更は無料です。');
+  for (const [name, color] of [
+    ['潮風', '#a4b6ac'],
+    ['茜', '#e26d4b'],
+    ['深海', '#366986'],
+    ['山吹', '#e9b440'],
+    ['すみれ', '#9b87c9']
+  ]) {
+    button(name, () => {
+      v.color = color;
+      paint();
+    });
+  }
+  button('ラインの切替', () => {
+    v.stripe = !v.stripe;
+    paint();
+  });
+  button('仕上げて戻る', () => renderLife('fleet'));
 }

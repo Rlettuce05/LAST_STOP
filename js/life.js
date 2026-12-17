@@ -111,9 +111,12 @@ function tickDistrictRecovery() {
   if (d > life.lastDay) {
     let days = d - life.lastDay;
     life.lastDay = d;
-    for (let a of life.districts) {
-      a.safety = clamp(a.safety + days * 3, 0, 100);
-      a.trade = clamp(a.trade + days * 2, 10, 100);
+    // Ordinary recovery eases damage. Lasting improvements come from local action.
+    for (const [i, a] of life.districts.entries()) {
+      const safety = i % 5 === 4 ? 72 : 84,
+        trade = i % 5 === 2 ? 86 : 78;
+      if (a.safety < safety) a.safety = Math.min(safety, a.safety + days * 3);
+      if (a.trade < trade) a.trade = Math.min(trade, a.trade + days * 2);
     }
     let poor = life.districts
       .map((a, i) => ({ a, i }))
@@ -180,6 +183,7 @@ function renderLife(tab, target) {
     return;
   }
   if (tab === 'fleet') return fleetMenu(add, button);
+  if (tab === 'paint') return paintMenu(target, add, button);
   if (tab === 'crime') {
     add('この行動は犯罪として記録されます。勤務・住民との関係・周辺店舗にも影響します。');
     button(target.label + '（実行）', () => {

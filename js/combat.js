@@ -20,6 +20,7 @@ function applyActorDamage(a, n, byPlayer = false) {
   }
   if (byPlayer) cityPlayerHit(a, n);
   a.hp -= n;
+  a.struckAt = time;
   a.panic = 9;
   a.state = 'flee';
   spark(a.x, a.y, '#c3b5a1', 4);
@@ -104,4 +105,39 @@ let impactFlash = 0;
 
 function tickImpact(dt) {
   impactFlash = Math.max(0, impactFlash - dt);
+}
+
+function evade() {
+  if (mode !== 'play' || p.car || time < p.evadeUntil) return;
+  const x = +(keys.has('d') || keys.has('arrowright')) - +(keys.has('a') || keys.has('arrowleft'));
+  const y = +(keys.has('s') || keys.has('arrowdown')) - +(keys.has('w') || keys.has('arrowup'));
+  p.seat = null;
+  p.evade = { dir: x || y ? Math.atan2(y, x) : p.dir + Math.PI, left: 0.2 };
+  p.evadeUntil = time + 1.25;
+  mouse.down = false;
+  keys.delete('fire');
+  streetSound('step', p);
+}
+function stepEvade(dt) {
+  const dash = p.evade;
+  const step = Math.min(dt, dash.left),
+    length = 315 * step;
+  const x = p.x,
+    y = p.y;
+  const parts = Math.ceil(length / 6);
+  for (let i = 0; i < parts; i++)
+    move(p, (Math.cos(dash.dir) * length) / parts, (Math.sin(dash.dir) * length) / parts);
+  const advance = Math.hypot(p.x - x, p.y - y);
+  p.moving = advance > 0;
+  p.running = true;
+  p.step += advance;
+  dash.left -= step;
+  if (dash.left < 0.0001 || !advance) p.evade = null;
+}
+function pressAttack() {
+  if (mode !== 'play' || p.car || p.evade) return;
+  if (mouse.active)
+    p.dir = Math.atan2(cam.y + (mouse.y - Vh / 2) / zoom - p.y, cam.x + (mouse.x - Vw / 2) / zoom - p.x);
+  p.seat = null;
+  attack();
 }
