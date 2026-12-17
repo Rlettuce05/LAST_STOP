@@ -45,21 +45,51 @@ function driverComplaint(v, obstacle) {
   v.complaintAt = time + 24;
   streetSound('horn', v);
   reactToSound(v, 'queue');
-  if (obstacle === p.car) talkBubble(v, 'そこ、通りたいんだけど！');
+  const incident = cityEvents.find(e => e.vehicle === obstacle);
+  if (incident && requestResponse(incident, v)) talkBubble(v, '修理を呼んでおきましたよ！');
+  else if (obstacle === p.car) talkBubble(v, 'そこ、通りたいんだけど！');
   else talkBubble(v, '今日は歩きが正解か…');
 }
 
-function respondToIncident(e) {
-  if (e.type !== 'aid' && e.type !== 'breakdown' && e.type !== 'robbery') return;
+function respondToIncident(e, dt = 0) {
   if (e.victim.dead || e.stage === 'transport') return;
-  if (e.nextWitness > time) return;
+  if (e.stage === 'courier') return courierStep(e, dt);
+  if (e.stage === 'return') return;
+  if (e.duration - e.remaining < 1 && !e.intro) {
+    e.intro = true;
+    talkBubble(
+      e.victim,
+      e.type === 'cargo'
+        ? 'あれ？　かばんがない…'
+        : e.type === 'robbery'
+        ? 'かばんを取られた！'
+        : e.type === 'breakdown'
+        ? '動かない…修理を頼めますか？'
+        : '誰か、来てください！',
+      5
+    );
+  }
+  responseStep(e, dt);
+  if (!cityEvents.includes(e) || e.stage === 'courier' || e.nextWitness > time) return;
   e.nextWitness = time + 1;
+  if (e.stage === 'pickup') return findParcel(e);
   const victim = e.victim,
     help = e.type === 'aid';
+  if (help && e.rescueAt && e.helperId != null) {
+    const helper = people.find(n => n.id === e.helperId);
+    if (
+      !helper ||
+      helper.dead ||
+      helper.panic ||
+      helper.attention?.event !== e.id ||
+      dist(helper, victim) > 40
+    ) {
+      e.rescueAt = null;
+      e.helperId = null;
+    }
+  }
   if (help && e.rescueAt && time >= e.rescueAt && shift?.eventId !== e.id) {
-    e.community = true;
-    victim.hp = 65;
-    finishCityEvent(e, true, '通りがかりの住民が救護を手伝った');
+    communityResult(e, '通りがかりの住民が救護を手伝った');
     return;
   }
   const witnesses = people
@@ -74,7 +104,7 @@ function respondToIncident(e) {
     !e.rescueAt &&
     !people.some(n => n.attention?.event === e.id && n.attention.kind === 'help' && !n.dead)
       ? 'help'
-      : e.witnesses === 2
+      : e.witnesses === 2 && !e.called && shift?.eventId !== e.id
       ? 'call'
       : 'watch';
   noticeStreet(
@@ -93,16 +123,27 @@ function respondToIncident(e) {
       : '何があったんだろう？'
   );
   a.attention.event = e.id;
-  if (action === 'call') e.called = true;
+  if (action === 'call') requestResponse(e, a);
 }
 function reactionStep(a, dt) {
   const h = a.attention;
   if (!h) return false;
   const e = h.event != null && cityEvents.find(e => e.id === h.event);
-  if (time >= h.until || (h.event != null && (!e || e.stage === 'transport'))) {
+  if (h.kind === 'deliver' && e?.courier === a) return true;
+  if (time >= h.until || (h.event != null && (!e || e.stage === 'transport' || e.stage === 'return'))) {
     settleDispute(a);
     a.attention = null;
     return false;
+  }
+  if (h.kind === 'find') {
+    if (e.stage !== 'pickup') {
+      a.attention = null;
+      return false;
+    }
+    const item = eventPosition(e);
+    if (dist(a, item) > 18 || !los(a, item)) steer(a, item, 78, dt, true);
+    else takeParcel(e, a);
+    return true;
   }
   const peer = h.other && people.find(n => n.id === h.other && !n.dead);
   const q = peer || h,
@@ -114,7 +155,10 @@ function reactionStep(a, dt) {
     if (h.kind === 'help' && !e.rescueAt) {
       h.kneel = true;
       e.rescueAt = time + 38;
-      talkBubble(a, e.called ? '救急、もう来るって。' : '救急車を呼びました！');
+      e.helperId = a.id;
+      h.until = e.rescueAt + 3;
+      const reported = requestResponse(e, a);
+      talkBubble(a, reported ? '救急に連絡しました！' : 'ここで一緒に待ちます。');
     }
     if (h.kind === 'mediate' && peer && time > h.until - 4) settleDispute(peer);
   }

@@ -307,6 +307,8 @@ function scenario({ policy, seed, days }) {
     longStops: long / total,
     worstStop,
     events: eventStats.byType,
+    communityResolutions: eventStats.community || 0,
+    playerResolutions: eventStats.helped,
     updates: frames,
     updateMs: updateMs / frames,
     renderMs: average(samples),

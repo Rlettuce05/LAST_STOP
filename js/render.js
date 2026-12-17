@@ -258,6 +258,7 @@ function drawCar(v) {
     circ(-18, 0, 8, '#38413db0');
     circ(-24 + Math.sin(time * 6) * 4, -3, 7, '#777e7866');
   }
+  if (v.incidentBlock != null && v.eventLocked && !v.pullOver && !v.dead) drawHazardLights();
   if (v.police) {
     rect(-3, -11, 6, 22, '#2c414e');
     rect(-3, -10, 6, 7, Math.floor(time * 8) % 2 ? '#ed7770' : '#7e514d');
@@ -313,7 +314,7 @@ function drawActor(a, player = false, showName = false) {
   }
   const seated = player
     ? a.seat
-    : (a.attention?.kneel || (!a.attention && a.routine?.pose === 'sit')) && !a.panic;
+    : (a.working || a.attention?.kneel || (!a.attention && a.routine?.pose === 'sit')) && !a.panic;
   let step = seated || (player && !a.moving) ? 0 : Math.sin(a.step * 0.13) * (player && a.running ? 5 : 3);
   circ(3, 4, 13, '#1c30304f');
   rect((seated ? 6 : -9) + step, -6, 10, 5, '#374745');
@@ -323,6 +324,7 @@ function drawActor(a, player = false, showName = false) {
   rect(-4, 5, 13, 5, c);
   circ(4, 0, 5.5, player ? '#d0b19a' : '#c3a58b');
   drawLocalOutfit(a);
+  if (a.serviceRole) drawResponseGear(a);
   if (a.attention && !a.panic) {
     if (a.attention.kind === 'call') rect(3, -9, 7, 4, '#92def1');
     else if (a.attention.kneel) rect(8, -7, 10, 14, '#f0e4c4');
@@ -651,6 +653,7 @@ function renderWorld() {
     )
       drawActor(a, false, a === speaker);
   if (!p.car) drawActor(p, true);
+  if (!scene) drawIncidentDetails();
   drawStreetVoices();
   for (let q of bullets) line(q.px, q.py, q.x, q.y, '#f6db9d', 1.8);
   if (!preferences.light)
@@ -707,8 +710,10 @@ function gangMap(ctx, w, h, large) {
 
 function cityDraw() {
   for (let e of cityEvents) {
-    let q = eventPosition(e);
-    marker(q, e.type === 'clash' || e.type === 'raid' ? '#ff987e' : '#a5e3f0', e.name);
+    if (e.stage === 'transport') continue;
+    const q = eventPosition(e);
+    const label = e.stage === 'courier' ? incidentStatus(e) : e.stage === 'return' ? '荷物を返す' : e.name;
+    marker(q, e.type === 'clash' || e.type === 'raid' ? '#ff987e' : '#a5e3f0', e.vehicle ? '' : label);
     if (e.type === 'raid' || e.type === 'clash') {
       g.strokeStyle = '#e3b9a240';
       g.lineWidth = 2;
@@ -733,7 +738,7 @@ function cityMap(ctx, w, h, large) {
     ctx.strokeRect(b.x * sx, b.y * sy, b.w * sx, b.h * sy);
   }
   for (let e of cityEvents) {
-    if (!large && !hudFull && dist(position(), eventPosition(e)) > 340) continue;
+    if (e.stage === 'transport' || (!large && !hudFull && dist(position(), eventPosition(e)) > 340)) continue;
     let q = eventPosition(e),
       x = q.x * sx,
       y = q.y * sy,

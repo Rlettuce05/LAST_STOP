@@ -139,6 +139,7 @@ function phoneScreen(app) {
       b.prepend(svg);
       b.append(Object.assign(document.createElement('small'), { textContent: name }));
       if (id === 'messages' && (life.offers.length || life.unread)) b.classList.add('newMail');
+      if (id === 'news' && cityEvents.some(canReport)) b.classList.add('newMail');
     }
   } else if (app === 'settings') {
     button('文字サイズ　' + (preferences.large ? '大' : '標準'), () => adjustSetting('large'));
@@ -154,6 +155,7 @@ function phoneScreen(app) {
     head('街を歩く');
     text('WASD または矢印で移動　Shift で走る　E で調べる・入店　T で会話や同行');
     text('F で乗り降り　W で加速　S で後退　A / D でハンドル　Space でブレーキ　C でホーン　X でライト');
+    text('事件のそばで「街のニュース」を開くと、警察・救急・整備士に連絡できます。');
     head('アクション');
     text('クリックで攻撃　1〜3 で装備を切替　R で装填　Q で短く回避。移動していない時は後方へ退きます。');
     text('赤い弧は相手の視線が通った合図です。建物などを挟むと追跡表示に変わります。');
@@ -289,16 +291,26 @@ function phoneContent(app, { text, head, button, go, leave, openEmp }) {
     case 'news':
       head(q.name + '　地域通信');
       text(districts[i % 5].special + '　需要指数 ' + demandIndex(i, dayNow()));
-      for (const e of cityEvents)
-        go(
-          quarterAt(e.block).name + ' ・ ' + e.name + '　残り' + Math.ceil(e.remaining) + '秒',
-          eventPosition(e)
-        );
+      for (const e of cityEvents) {
+        const remaining = e.stage === 'transport' ? '' : '　残り' + Math.ceil(e.remaining) + '秒';
+        go(quarterAt(e.block).name + ' ・ ' + e.name + remaining, eventPosition(e));
+        const status = incidentStatus(e);
+        if (status) text(status);
+        else if (needsResponse(e)) {
+          if (canReport(e))
+            button(responseTeams[e.type].action, () => {
+              if (requestResponse(e, p)) closePhone();
+            });
+          else text('現場に近づくと連絡できます。');
+        }
+      }
       for (const project of life.projects)
         text('D' + (project.day + 1) + '　' + areaName(project.i) + ' 復興予定');
-      for (const item of eventLog) text(item.s);
-      for (const e of life.incidents.slice(0, 5))
-        text('D' + (e.day + 1) + '　' + areaName(e.i) + '　' + e.label);
+      const reports = life.incidents.filter(n => n.outcome || n.id == null).slice(0, 5);
+      if (reports.length) head('街の記録');
+      for (const report of reports)
+        text('D' + (report.day + 1) + '　' + areaName(report.i) + '　' + (report.outcome || report.label));
+      for (const item of eventLog) if (!item.eventId) text(item.s);
       button(
         '地区の推移を見る',
         leave(() => openEmp('district'))

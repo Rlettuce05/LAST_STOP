@@ -574,9 +574,11 @@ function careerAct() {
     } else {
       let e = cityEvents.find(e => e.id === s.eventId);
       if (e && e.type === 'robbery') {
-        if (e.stage === 'chase') {
-          e.thief.arrested = true;
-          feed('身柄を確保・被害品を返却してください');
+        if (e.stage === 'chase' || e.stage === 'pickup') {
+          if (e.stage === 'chase') {
+            e.thief.arrested = true;
+            feed('身柄を確保・被害品を返却してください');
+          }
           cityInteract(e);
           s.target = { ...e.victim };
           s.label = '被害者に荷物を返す';
@@ -809,8 +811,10 @@ function tickCareerCore(dt) {
   }
   if (c.id === 'police' && s.eventId) {
     let e = cityEvents.find(e => e.id === s.eventId);
-    if (e) s.target = eventPosition(e);
-    else {
+    if (e) {
+      s.target = eventPosition(e);
+      if (e.stage === 'pickup') s.label = '落ちた被害品を拾う';
+    } else {
       s.eventId = null;
       careerNextTask();
     }
@@ -1134,6 +1138,9 @@ function releasePatient(s) {
   if (e) {
     e.stage = 'active';
     e.victim.onBoard = false;
+    e.x = e.victim.x;
+    e.y = e.victim.y;
+    e.rescueAt = null;
   }
 }
 function shiftChoices(btn) {

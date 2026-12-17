@@ -1615,3 +1615,433 @@ test('店を出る前に予定を取り消せる。交代要員を再利用し�
     [true, true, false, false, true, 1]
   );
 });
+
+test('近くからスマホでロードサービスを呼び、修理中に再開して店内で結果を受け取る', async t => {
+  const page = await street(t, { touch: true });
+  await page.setViewportSize({ width: 375, height: 667 });
+  const news = async () => {
+    await page.locator('#phoneButton').tap();
+    await page.getByText('CITY NEWS', { exact: true }).tap();
+  };
+  const call = page.getByRole('button', { name: 'ロードサービスを呼ぶ' });
+  await page.evaluate(() => {
+    init(42);
+    play();
+    spawnCityEvent('breakdown', 6);
+    updateUI();
+  });
+  await news();
+  assert.equal(await call.count(), 0);
+  await page.locator('#phoneClose').tap();
+  await page.evaluate(() => {
+    const e = cityEvents[0];
+    p.x = e.victim.x + 103;
+    p.y = e.victim.y - 5;
+    update(0.04);
+    render();
+  });
+  await news();
+  await call.tap();
+  await news();
+  assert.equal(await call.count(), 0);
+  assert.match(await page.locator('#apps').innerText(), /あなたが通報/);
+  await page.locator('#phoneClose').tap();
+  const state = await page.evaluate(() => {
+    const e = cityEvents[0],
+      before = cash;
+    const again = requestResponse(e, p);
+    for (let i = 0; i < 500 && !e.dispatch.unit?.working; i++) update(0.05);
+    render();
+    const unit = e.dispatch.unit;
+    const working = unit.working && dist(unit, e.vehicle) < 45 && e.vehicle.eventLocked;
+    const saved = saveGame() && loadGame();
+    const task = cityEvents.find(n => n.id === e.id);
+    const mechanic = task.dispatch.unit;
+    const unique =
+      task.actors.includes(mechanic) &&
+      people.filter(a => a.id === unit.id).length === 1 &&
+      people.includes(mechanic);
+    enterBuilding(facilities[0]);
+    for (let j = 0; j < 350; j++) update(0.05);
+    cityInteract(task);
+    return [
+      again,
+      working,
+      saved,
+      unique,
+      eventStats.community,
+      eventStats.helped,
+      cash - before,
+      task.vehicle.hp,
+      task.vehicle.eventLocked,
+      people.includes(mechanic),
+      life.inbox.filter(m => m.name === '街の連絡窓口').length
+    ];
+  });
+  assert.deepEqual(state, [false, true, true, true, 1, 0, 0, 100, false, false, 1]);
+  await news();
+  const report = await page.locator('#apps').innerText();
+  assert.match(report, /整備士が故障車を修理した/);
+  assert.doesNotMatch(report, /立ち往生/);
+  await page.locator('#phoneClose').tap();
+  await page.locator('#phoneButton').tap();
+  await page.getByText('MESSAGES', { exact: true }).tap();
+  assert.match(await page.locator('#apps').innerText(), /整備士が故障車を修理した/);
+});
+
+test('住民が呼んだ警察官が追跡し、荷物を持ち主に返す。途中再開してもプレイヤーの報酬はない', async t => {
+  const page = await street(t);
+  const result = await page.evaluate(() => {
+    init(42);
+    play();
+    eventNext = 1e5;
+    const e = spawnCityEvent('robbery', 0);
+    people.slice(0, 2).forEach((a, i) => Object.assign(a, { x: e.x - 40 - i * 60, y: e.y }));
+    enterBuilding(facilities[0]);
+    const before = cash;
+    for (let i = 0; i < 800 && e.stage === 'chase'; i++) update(0.05);
+    const caught = e.thief.arrested && dist(e.thief, e.courier) <= 26;
+    const caller = e.dispatch.caller;
+    const saved = saveGame() && loadGame();
+    exitBuilding();
+    const task = cityEvents[0];
+    const carrier = task.courier;
+    const original = carrier === task.dispatch.unit && people.includes(carrier);
+    render();
+    cityInteract(task);
+    const reserved = cityEvents.includes(task) && !cityOptions().some(o => o.ref === task);
+    for (let j = 0; j < 380 && cityEvents.includes(task); j++) update(0.05);
+    return [
+      caught,
+      saved,
+      original,
+      reserved,
+      dist(carrier, task.victim) < 30,
+      life.residents[caller].memories[0]?.text,
+      eventStats.community,
+      eventStats.helped,
+      cash - before,
+      wanted,
+      cityEvents.length
+    ];
+  });
+  assert.deepEqual(result, [true, true, true, true, true, '通報した現場に助けが来た', 1, 0, 0, 0, 0]);
+});
+
+test('現場で先に助ければ、通報済みでも直接対応の精算は一度だけ', async t => {
+  const page = await street(t);
+  await page.evaluate(() => {
+    init(42);
+    play();
+    eventNext = 1e5;
+    const e = spawnCityEvent('aid', 6);
+    p.x = e.x;
+    p.y = e.y + 20;
+  });
+  await page.keyboard.press('p');
+  await page.getByText('CITY NEWS').click();
+  await page.getByRole('button', { name: '救急に連絡する' }).click();
+  const before = await page.evaluate(() => {
+    const e = cityEvents[0];
+    for (let i = 0; i < 300 && !e.dispatch.unit; i++) update(0.05);
+    return [cash, !!e.dispatch.unit];
+  });
+  await page.keyboard.press('e');
+  assert.deepEqual(
+    await page.evaluate(() => {
+      for (let i = 0; i < 750; i++) update(0.05);
+      return [
+        cash,
+        eventStats.helped,
+        eventStats.community || 0,
+        cityEvents.length,
+        people.some(a => a.serviceRole === 'aid')
+      ];
+    }),
+    [before[0] + 90, 1, 0, 0, false]
+  );
+  assert.equal(before[1], true);
+});
+
+test('全20街区で3種の通報後、担当者が歩いて到着し、無報酬で解決する', async t => {
+  const page = await street(t);
+  const counts = await page.evaluate(() => {
+    const counts = [];
+    for (const type of ['aid', 'breakdown', 'robbery']) {
+      let count = 0;
+      for (let i = 0; i < blocks.length; i++) {
+        init(42);
+        play();
+        // Only the event actors move in this route check.
+        people = [];
+        cars = [];
+        eventNext = 1e6;
+        eventSerial = i;
+        const e = spawnCityEvent(type, i);
+        p.x = e.victim.x;
+        p.y = e.victim.y;
+        const before = cash;
+        if (!requestResponse(e, p)) continue;
+        let start;
+        for (let j = 0; j < 1100 && cityEvents.includes(e); j++) {
+          time += 0.1;
+          cityUpdate(0.1);
+          const a = e.dispatch.unit;
+          if (a && !start) start = { x: a.x, y: a.y };
+        }
+        if (
+          e.community &&
+          start &&
+          dist(start, e.dispatch.unit) > 100 &&
+          !cityEvents.includes(e) &&
+          !eventStats.helped &&
+          cash === before
+        )
+          count++;
+      }
+      counts.push(count);
+    }
+    return counts;
+  });
+  assert.deepEqual(counts, [20, 20, 20]);
+});
+
+test('拾った住民が届けるか、避難して手放したかばんをプレイヤーが引き継いで返せる', async t => {
+  const page = await street(t);
+  const run = async interrupt =>
+    page.evaluate(interrupt => {
+      init(42);
+      play();
+      eventNext = 1e6;
+      const a = people.find(n => n.residentId && !n.routine && n.club == null);
+      people = [a];
+      const e = spawnCityEvent('cargo', 6);
+      Object.assign(a, { x: e.x - 54, y: e.y });
+      e.remaining = e.duration - 21;
+      for (let j = 0; j < 40 && !e.courier; j++) update(0.05);
+      const pickedUp = e.courier === a && !cityOptions().some(o => o.ref === e);
+      const saved = saveGame() && loadGame();
+      const task = cityEvents[0];
+      const carrier = task.courier;
+      const before = cash;
+      render();
+      if (interrupt) {
+        carrier.panic = 3;
+        const loc = { x: carrier.x, y: carrier.y };
+        update(0.04);
+        const dropped = task.stage === 'pickup' && dist(eventPosition(task), loc) < 1;
+        p.x = loc.x;
+        p.y = loc.y;
+        interact();
+        const taken = task.stage === 'return';
+        p.x = task.victim.x;
+        p.y = task.victim.y;
+        interact();
+        cityInteract(task);
+        return [pickedUp, saved, dropped, taken, eventStats.helped, cash - before, cityEvents.length];
+      }
+      for (let j = 0; j < 140 && cityEvents.includes(task); j++) update(0.05);
+      return [
+        pickedUp,
+        saved,
+        life.residents[carrier.residentId].memories[0]?.text,
+        eventStats.community,
+        cash - before,
+        cityEvents.length,
+        people.includes(carrier),
+        !carrier.attention
+      ];
+    }, interrupt);
+  assert.deepEqual(await run(false), [true, true, '落とし物を持ち主に届けた', 1, 0, 0, true, true]);
+  assert.deepEqual(await run(true), [true, true, true, true, 1, 65, 0]);
+});
+
+test('通報後に救急勤務で引き継ぐと、現場の残り時間を過ぎても搬送が取り消されない', async t => {
+  const page = await street(t);
+  const result = await page.evaluate(() => {
+    init(7);
+    play();
+    eventNext = 1e5;
+    const e = spawnCityEvent('aid', 6);
+    p.x = e.x;
+    p.y = e.y;
+    requestResponse(e, p);
+    const clinic = facilities.find(b => b.type === 'clinic');
+    p.x = clinic.door.x;
+    p.y = clinic.door.y;
+    careerHire(
+      careers.find(c => c.id === 'medic'),
+      clinic
+    );
+    careerStart();
+    p.x = shift.vehicle.x;
+    p.y = shift.vehicle.y;
+    enterExit();
+    for (let i = 0; i < 340; i++) update(0.05);
+    const assigned = shift.eventId === e.id && !e.dispatch.unit && !eventStats.resolved;
+    e.remaining = 1.7;
+    function stop() {
+      p.car.x = p.x = shift.target.x;
+      p.car.y = p.y = shift.target.y;
+      p.car.speed = 0;
+      for (let i = 0; i < 33; i++) update(0.04);
+    }
+    stop();
+    const saved = saveGame() && loadGame();
+    const task = cityEvents[0];
+    for (let j = 0; j < 75; j++) update(0.04);
+    const active =
+      task.victim.onBoard &&
+      task.stage === 'transport' &&
+      cityEvents.includes(task) &&
+      eventPosition(task) === shift.vehicle &&
+      !cityOptions().some(o => o.ref === task);
+    const before = cash;
+    stop();
+    return [
+      assigned,
+      saved,
+      active,
+      shift.count,
+      cash - before,
+      eventStats.resolved,
+      eventStats.community || 0
+    ];
+  });
+  assert.deepEqual(result, [true, true, true, 1, 90, 1, 0]);
+});
+
+test('旧セーブに残った通報からも応援が一人だけ出動する。通報のない現場は時間切れになる', async t => {
+  const page = await street(t);
+  const result = await page.evaluate(() => {
+    init(42);
+    play();
+    eventNext = 1e5;
+    people = [];
+    cars = [];
+    const called = spawnCityEvent('breakdown', 5);
+    called.called = true;
+    const silent = spawnCityEvent('robbery', 3);
+    const saved = saveGame() && loadGame();
+    const task = cityEvents.find(e => e.id === called.id);
+    const before = cash;
+    for (let i = 0; i < 800; i++) {
+      time += 0.1;
+      cityUpdate(0.1);
+    }
+    return [
+      saved,
+      task.actors.filter(n => n.serviceRole).length,
+      cityEvents.length,
+      eventStats.resolved,
+      eventStats.community,
+      cash - before,
+      life.incidents.find(e => e.id === silent.id).outcome
+    ];
+  });
+  assert.deepEqual(result, [true, 1, 0, 1, 1, 0, 'ひったくり：現場は解散した']);
+});
+
+test('住民の解決だけでは平常水準以上に街が成長せず、直接救護の地区効果と報酬は残る', async t => {
+  const page = await street(t);
+  const result = await page.evaluate(() => {
+    init(42);
+    play();
+    eventNext = 1e5;
+    const d = life.districts[0],
+      before = cash;
+    d.trade = 76;
+    d.safety = 82;
+    function condition() {
+      return [d.safety, d.trade, cash - before];
+    }
+    for (let i = 0; i < 6; i++) communityResult(spawnCityEvent('aid', 0), '救護完了');
+    const normal = condition();
+    cityInteract(spawnCityEvent('aid', 0));
+    const active = condition();
+    communityResult(spawnCityEvent('aid', 0), '救護完了');
+    return [normal, active, condition(), eventStats.community, eventStats.helped];
+  });
+  assert.deepEqual(result, [[84, 78, 0], [88, 81, 90], [88, 81, 90], 7, 1]);
+});
+
+test('故障車で止まった後続車が修理を呼び、経路の再計算の間に開く安全な間隔でUターンできる', async t => {
+  const page = await street(t);
+  const result = await page.evaluate(() => {
+    init(42);
+    play();
+    people = [];
+    cars = [];
+    eventNext = 1e6;
+    const e = spawnCityEvent('breakdown', 18);
+    const edge = lanes.findIndex(l => l.from === 10 && l.to === 11);
+    const reverse = lanes.findIndex(l => l.from === 11 && l.to === 10);
+    const x = e.vehicle.x - 46;
+    const v = vehicle(x, 1824, 0, 'red', true);
+    Object.assign(v, { edge, along: x - lanes[edge].x, speed: 0, stopped: 0, cruise: 100, driver: 'npc' });
+    const opposing = [125, 575].map(dx =>
+      Object.assign(vehicle(x + dx, 1776, Math.PI, 'grey', true), { edge: reverse, speed: 0 })
+    );
+    cars.push(v, ...opposing);
+    let started,
+      gap,
+      minimum = Infinity;
+    for (let i = 0; i < 234; i++) {
+      time += 0.04;
+      if (i >= 102) for (const other of opposing) other.x -= 4.4;
+      if (!gap && opposing.every(o => Math.abs(o.x - x) >= 175)) gap = time;
+      advanceTraffic(v, 0.04);
+      cityUpdate(0.04);
+      minimum = Math.min(minimum, dist(v, e.vehicle), ...opposing.map(o => dist(v, o)));
+      if (!started && v.turn) started = time;
+    }
+    const status = incidentStatus(e);
+    for (let i = 0; i < 300 && cityEvents.includes(e); i++) {
+      time += 0.1;
+      cityUpdate(0.1);
+    }
+    return [
+      status,
+      started === gap,
+      minimum >= 38,
+      v.edge === reverse,
+      v.speed > 0,
+      e.vehicle.hp,
+      eventStats.community,
+      e.actors.filter(a => a.serviceRole === 'breakdown').length
+    ];
+  });
+  assert.deepEqual(result, ['後続車が通報・整備士が移動中', true, true, true, true, 100, 1, 1]);
+});
+
+test('追跡中に第三者が落とした被害品は現場に残り、警察勤務では拾って返却して初めて1件になる', async t => {
+  const page = await street(t);
+  const result = await page.evaluate(() => {
+    init(42);
+    play();
+    const station = facilities.find(b => b.type === 'police');
+    p.x = station.door.x;
+    p.y = station.door.y;
+    const e = spawnCityEvent('robbery', 6);
+    careerHire(
+      careers.find(c => c.id === 'police'),
+      station
+    );
+    careerStart();
+    const before = cash;
+    hurt(e.thief, 100, false);
+    update(0.04);
+    update(0.04);
+    const dropped = e.stage === 'pickup' && dist(shift.target, e.thief) < 1 && shift.eventId === e.id;
+    const act = () => {
+      p.x = shift.target.x;
+      p.y = shift.target.y;
+      interact();
+    };
+    act();
+    const picked = e.stage === 'return' && shift.count === 0 && cash === before;
+    act();
+    return [dropped, picked, shift.count, cash - before, cityEvents.length, wanted];
+  });
+  assert.deepEqual(result, [true, true, 1, 100, 0, 0]);
+});

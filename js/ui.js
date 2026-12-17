@@ -311,7 +311,10 @@ function cityUI() {
             (e.warmup > 0 ? ' / 集結中' : '')
           : '');
       let meta = document.createElement('small');
-      meta.textContent = Math.round(dist(pos, q) / 3) + 'm · ' + Math.ceil(e.remaining) + '秒';
+      meta.textContent =
+        e.stage === 'transport'
+          ? '搬送中'
+          : Math.round(dist(pos, q) / 3) + 'm · ' + Math.ceil(e.remaining) + '秒';
       el.append(text, meta);
       return el;
     })

@@ -296,7 +296,8 @@ function renderDistricts(head, text, btn) {
       );
   }
   head('事件記録');
-  for (const e of life.incidents) text('D' + (e.day + 1) + ' ' + areaName(e.i) + ' / ' + e.label);
+  for (const e of life.incidents)
+    text('D' + (e.day + 1) + ' ' + areaName(e.i) + ' / ' + (e.outcome || e.label));
 }
 function renderStrategy(head, text, btn) {
   head('相談と交渉');

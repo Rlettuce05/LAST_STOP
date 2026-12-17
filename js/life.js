@@ -87,6 +87,16 @@ function districtImpact(i, s, t) {
   d.trade = clamp(d.trade + t, 10, 100);
 }
 
+// Ordinary recovery can undo local damage. It cannot turn repeated call-outs
+// into permanent improvements to a healthy district.
+function recoverDistrict(i, safetyGain, tradeGain) {
+  const a = life.districts[i];
+  const safety = i % 5 === 4 ? 72 : 84,
+    trade = i % 5 === 2 ? 86 : 78;
+  if (a.safety < safety) a.safety = Math.min(safety, a.safety + safetyGain);
+  if (a.trade < trade) a.trade = Math.min(trade, a.trade + tradeGain);
+}
+
 function applyDistrictEffects(e, success, reason) {
   let war = ['raid', 'clash'].includes(e.type),
     i = e.block;
@@ -96,9 +106,12 @@ function applyDistrictEffects(e, success, reason) {
     life.queue.push({ type: 'aid', block: i, at: time + 8, reason: '抗争後の救護要請' });
     life.queue = life.queue.slice(-8);
   } else if (success) {
-    districtImpact(i, 4, 3);
     journal(reason);
-    if (e.community) return;
+    if (e.community) {
+      recoverDistrict(i, 1, 1);
+      return;
+    }
+    districtImpact(i, 4, 3);
     for (let [id, r] of Object.entries(life.residents))
       if (r.block === i && !r.dead && r.met) remember(id, '地区の救援活動を知った', 5);
   } else {
@@ -111,13 +124,7 @@ function tickDistrictRecovery() {
   if (d > life.lastDay) {
     let days = d - life.lastDay;
     life.lastDay = d;
-    // Ordinary recovery eases damage. Lasting improvements come from local action.
-    for (const [i, a] of life.districts.entries()) {
-      const safety = i % 5 === 4 ? 72 : 84,
-        trade = i % 5 === 2 ? 86 : 78;
-      if (a.safety < safety) a.safety = Math.min(safety, a.safety + days * 3);
-      if (a.trade < trade) a.trade = Math.min(trade, a.trade + days * 2);
-    }
+    for (const i of life.districts.keys()) recoverDistrict(i, days * 3, days * 2);
     let poor = life.districts
       .map((a, i) => ({ a, i }))
       .filter(o => o.a.safety < 60)

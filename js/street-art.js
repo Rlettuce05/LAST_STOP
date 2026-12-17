@@ -293,3 +293,83 @@ function drawStreetVoices() {
     txt(a.speech.text, x, y + 4, '#fff2ce', 12, 'center', 650);
   }
 }
+
+function drawHazardLights() {
+  // The roadside triangle stays visible between flashes.
+  poly(
+    [
+      [-51, 8],
+      [-43, -7],
+      [-35, 8]
+    ],
+    '#fe7341'
+  );
+  poly(
+    [
+      [-47, 6],
+      [-43, -2],
+      [-39, 6]
+    ],
+    '#ffeeb5'
+  );
+  if (Math.floor(time * 2.4) % 2) return;
+  for (const x of [-23, 23])
+    for (const y of [-9, 9]) {
+      circ(x, y, 9, '#ffac4440');
+      circ(x, y, 3, '#ffc347');
+    }
+}
+
+function drawResponseGear(a) {
+  const reach = a.working ? 3 * Math.sin(time * 6) : 0;
+  if (a.serviceRole === 'robbery') {
+    rect(-7, -9, 4, 18, '#233750');
+    circ(4, 0, 6, '#254778');
+    rect(8, -5, 4, 10, '#10223e');
+    circ(6, 0, 2, '#f7cf75');
+  } else if (a.serviceRole === 'aid') {
+    rect(-9, -8, 4, 16, '#d2ffec');
+    rect(3 + reach, 5, 13, 10, '#faf2d8');
+    rect(8 + reach, 6, 3, 8, '#167d71');
+    rect(6 + reach, 9, 7, 2, '#167d71');
+  } else {
+    rect(-6, -9, 3, 18, '#fff4a6');
+    circ(4, 0, 6, '#e69424');
+    rect(7, -6, 3, 12, '#ffd859');
+    line(6, 9, 17 + reach, 5, '#d1e1eb', 3);
+    circ(17 + reach, 5, 3, '#a3b3bd');
+  }
+}
+
+function drawIncidentDetails() {
+  for (const e of cityEvents) {
+    const reportable = canReport(e);
+    if (reportable || e.type === 'breakdown') {
+      const q = dist(p, e.victim) <= 240 ? e.victim : eventPosition(e);
+      const label = reportable ? '[P] 街のニュースで連絡' : e.dispatch?.unit?.working ? '応急修理中' : e.name;
+      const width = label.length * 12 + 16;
+      g.fillStyle = '#122830ea';
+      g.beginPath();
+      g.roundRect(q.x - width / 2, q.y + 20, width, 23, 6);
+      g.fill();
+      txt(label, q.x, q.y + 36, reportable ? '#ffe097' : '#c3edf1', 12, 'center', 750);
+    }
+    if (e.type !== 'robbery' && e.type !== 'cargo') continue;
+    const carrier = e.stage === 'return' ? p : e.stage === 'chase' ? e.thief : e.courier;
+    if (carrier === p && p.car) continue;
+    const q = carrier || eventPosition(e);
+    g.save();
+    g.translate(q.x, q.y);
+    if (carrier) {
+      g.rotate(carrier.dir || 0);
+      g.translate(3, 14);
+    }
+    rect(-6, -10, 12, 6, '#493224');
+    rect(-4, -8, 8, 4, '#e2b96d');
+    rect(-11, -6, 22, 14, '#412e27');
+    rect(-9, -5, 18, 11, '#bd693c');
+    rect(-9, -5, 18, 5, '#e49551');
+    rect(-2, -2, 4, 5, '#fff0ab');
+    g.restore();
+  }
+}

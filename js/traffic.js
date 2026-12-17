@@ -178,8 +178,9 @@ function advanceTraffic(v, dt) {
       }
     }
     if (obstacle && v.stopped >= 2.5 && !(v.complaintAt > time)) driverComplaint(v, obstacle);
-    if (v.stopped >= 4 && !v.turn && time - (v.replanAt ?? -10) > 2) {
-      // A blocked lane may be left by a physical U-turn only if the opposite lane is clear.
+    if (v.stopped >= 4 && !v.turn) {
+      // A safe gap can pass between route searches. Recheck clearance every
+      // traffic tick, keeping the same braking distance for oncoming cars.
       const reverse = junctions[l.to].exits.find(i => lanes[i].to === l.from);
       const point = lanePoint(lanes[reverse], left);
       // Reserve braking distance for oncoming traffic, not for the broken-down car in our lane.
@@ -193,14 +194,15 @@ function advanceTraffic(v, dt) {
       ) {
         beginTurn(v, reverse, left);
         v.destination = null;
-      } else {
+        v.replans = (v.replans || 0) + 1;
+      } else if (time - (v.replanAt ?? -10) > 2) {
         v.next =
           left < 1 && cars.some(o => !o.traffic && dist(o, junctions[l.to]) < 70) ? reverse : chooseExit(v);
         // Rerouting must not send a waiting car to the back of the junction queue.
         if (left >= 1) v.waitSince = null;
         v.replanAt = time;
+        v.replans = (v.replans || 0) + 1;
       }
-      v.replans = (v.replans || 0) + 1;
     }
   }
   if (v.turn) {
