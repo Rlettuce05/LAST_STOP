@@ -201,8 +201,8 @@ function updateBaseHUD() {
   $('objective').textContent = mission
     ? mission.type === 'car'
       ? mission.stage === 'pickup'
-        ? '黄色のマーカーにある車両を回収せよ。'
-        : '指定地点に車両を届け、停止せよ。'
+        ? '黄色の目印の車に乗る [F]'
+        : '黄色の目印で車を止める'
       : mission.stage === 'pickup'
       ? '指定地点で荷物を回収 [E]'
       : '届け先へ移動 [E]'

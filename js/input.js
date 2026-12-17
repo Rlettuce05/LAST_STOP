@@ -8,18 +8,8 @@ function worldOptions() {
     opts.push({ ...scene.exit, kind: 'exit', label: '外へ出る' });
     for (const a of scene.actions) {
       if (a.kind === 'job') {
-        const next = jobs[missionIndex % jobs.length];
-        opts.push({
-          ...a,
-          label: mission
-            ? '仕事を中止'
-            : (next.illegal ? '非合法' : '合法') +
-              ' / ' +
-              next.name +
-              ' $' +
-              dispatchReward(next) +
-              (dispatchCount() ? ' （本日' + dispatchCount() + '件完了・需要減）' : '')
-        });
+        if (mission) opts.push({ ...a, label: '依頼を中止　' + mission.name });
+        else for (const offer of dispatchOffers()) opts.push({ ...a, ...offer });
       } else if (a.kind === 'food') opts.push({ ...a, label: localMeal().name + ' $' + localMeal().price });
       else opts.push(a);
     }
@@ -62,7 +52,13 @@ function availableActions() {
 function actionNear() {
   const options = availableActions();
   return options.length > 1
-    ? { kind: 'select', label: '行動を選ぶ（' + options.length + '件）', options }
+    ? {
+        kind: 'select',
+        label: options.every(o => o.kind === 'job')
+          ? '配送・回収の依頼を見る'
+          : '行動を選ぶ（' + options.length + '件）',
+        options
+      }
     : options[0] || null;
 }
 function performAction(action) {
@@ -205,7 +201,7 @@ function handleWorldAction(a) {
       openLife();
       break;
     case 'job':
-      startMission();
+      startMission(a.index);
       break;
     case 'mission':
       missionAdvance();

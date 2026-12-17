@@ -460,14 +460,14 @@ const jobs = [
   {
     name: 'HOT WHEELS / 車両回収',
     type: 'car',
-    reward: 480,
+    reward: 260,
     pick: { x: 1560, y: 1733 },
     drop: { x: 2020, y: 533 }
   },
   {
     name: 'CROSS TOWN / 特急便',
     type: 'delivery',
-    reward: 340,
+    reward: 200,
     pick: { x: 520, y: 1300 },
     drop: { x: 2500, y: 100 }
   }
@@ -486,17 +486,39 @@ function cancelMission() {
   mission = null;
 }
 
-// The first dispatch uses the posted rate. Further orders compete for remaining local demand.
-function dispatchCount() {
-  return life.dispatch?.day === dayNow() ? life.dispatch.completed : 0;
+// Deliveries share demand across the depot. Let it recover gradually over 24 game hours.
+function recentDeliveries(now = careerNow()) {
+  return (life.dispatch?.receipts || []).filter(item => now - item.at < 1440);
 }
 function dispatchReward(job) {
-  const n = dispatchCount();
-  if (!n) return job.reward;
-  const demand = demandIndex(blockId(job.drop), dayNow());
-  return Math.max(10, Math.round((job.reward * demand) / (100 + 220 * n * n)));
+  const now = careerNow();
+  // Older saves only recorded a calendar day and count. Use their posted rate until a new delivery or day.
+  const legacy = life.dispatch?.day === dayNow() ? life.dispatch.completed : 0;
+  const last = life.dispatch?.receipts?.[0];
+  const demand = demandIndex(blockId(job.drop), dayNow()) / 100;
+  if (legacy && !last) return Math.max(10, Math.round((job.reward * demand) / (1 + 2.2 * legacy * legacy)));
+  if (!last || now - last.at >= 1440) return job.reward;
+  // Pay a handling fee plus the demand accumulated since the most recent delivery.
+  // Charging for every earlier receipt again made a busy day pay less than one trip.
+  const recovered = clamp((now - last.at) / 1440, 0, 1);
+  const local = demand + (1 - demand) * recovered;
+  return Math.round(10 + (job.reward - 10) * recovered * local);
 }
-function startMission() {
+function dispatchOffers() {
+  return jobs.map((_, offset) => {
+    const index = (missionIndex + offset) % jobs.length;
+    const job = jobs[index];
+    const from = quarterAt(blockId(job.pick)).name,
+      to = quarterAt(blockId(job.drop)).name;
+    const side = q => (q.x < WW / 2 ? '西の' : '東の');
+    const route = from === to ? side(job.pick) + from + ' → ' + side(job.drop) + to : from + ' → ' + to;
+    return {
+      index,
+      label: job.name.split(' / ')[1] + '　$' + dispatchReward(job) + '　' + route
+    };
+  });
+}
+function startMission(index = missionIndex % jobs.length) {
   if (mission) {
     if (confirm('進行中の仕事を中止しますか？ 報酬はありません。')) {
       cancelMission();
@@ -504,8 +526,9 @@ function startMission() {
     }
     return;
   }
-  const job = jobs[missionIndex++ % jobs.length];
-  mission = { ...job, reward: dispatchReward(job), stage: 'pickup', target: job.pick, vehicle: null };
+  const job = jobs[index];
+  if (!job) return;
+  mission = { ...job, index, reward: dispatchReward(job), stage: 'pickup', target: job.pick, vehicle: null };
   if (job.type === 'car') {
     mission.vehicle = vehicle(job.pick.x, job.pick.y, 0, '#d0a264');
     mission.vehicle.owner = 'dispatch';
@@ -527,7 +550,11 @@ function missionAdvance() {
 
 function finishMission() {
   if (!mission) return;
-  life.dispatch = { day: dayNow(), completed: dispatchCount() + 1 };
+  const receipt = { at: careerNow(), name: mission.name, pay: mission.reward };
+  life.dispatch ??= {};
+  life.dispatch.receipts = [receipt, ...recentDeliveries(receipt.at)];
+  // Older builds advanced the index on acceptance. Keep their next job when loading mid-route.
+  if (mission.index != null) missionIndex = (mission.index + 1) % jobs.length;
   cash += mission.reward;
   stats.jobs++;
   stats.earned += mission.reward;

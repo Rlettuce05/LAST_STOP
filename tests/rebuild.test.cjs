@@ -1089,3 +1089,123 @@ test('徒歩と運転で配送・回収・特急便を2周し、渋滞から復�
     assert.equal(result.earned, result.quoted);
   }
 });
+
+test('配送窓口の提示額をスマホで確認でき、中止しても同じ依頼から選べる', async t => {
+  const page = await street(t, { touch: true });
+  await page.setViewportSize({ width: 360, height: 640 });
+  await page.evaluate(() => {
+    init(42);
+    play();
+    enterBuilding(facilities.find(b => b.type === 'job'));
+    const desk = scene.actions.find(a => a.kind === 'job');
+    p.x = desk.x;
+    p.y = desk.y;
+  });
+  const key = k => page.keyboard.press(k);
+  const options = page.locator('#lifeBody button');
+  await key('e');
+  const offers = await options.allTextContents();
+  assert.equal(offers.length, 3);
+  assert.match(offers[1], /車両回収/);
+  await key('Escape');
+  await key('p');
+  await page.getByText('JOBS', { exact: true }).tap();
+  for (const offer of offers) await page.locator('#apps').getByText(offer, { exact: true }).waitFor();
+  await key('p');
+  await key('e');
+  await options.nth(1).tap();
+  const [id, reward] = await page.evaluate(() => [mission.vehicle.id, mission.reward]);
+  assert.ok(offers[1].includes('$' + reward));
+  await key('p');
+  await page.getByText('JOBS', { exact: true }).tap();
+  await page.getByText('確定 $' + reward).waitFor();
+  await key('p');
+  page.once('dialog', d => d.accept());
+  await key('e');
+  assert.deepEqual(await page.evaluate(id => [mission, cars.some(v => v.id === id), stats.jobs, cash], id), [
+    null,
+    false,
+    0,
+    250
+  ]);
+  await key('e');
+  assert.deepEqual(await options.allTextContents(), offers);
+  await options.last().tap();
+  assert.equal(await page.evaluate(() => mission.name), 'CROSS TOWN / 特急便');
+});
+
+test('23時59分に納品しても深夜に単価は戻らず、受注額と直近の入金を復元できる', async t => {
+  const page = await street(t);
+  const result = await page.evaluate(() => {
+    init(42);
+    play();
+    time = (1439 - 1060) / 3;
+    startMission();
+    missionAdvance();
+    missionAdvance();
+    const atNight = dispatchReward(jobs[1]);
+    time += 1;
+    const after = dispatchReward(jobs[1]);
+    startMission();
+    const saved = saveGame() && loadGame();
+    const receipt = recentDeliveries()[0];
+    time += 240;
+    const later = dispatchReward(jobs[1]);
+    time += 240;
+    const full = dispatchReward(jobs[1]);
+    return [
+      saved,
+      receipt.pay,
+      receipt.at,
+      after < jobs[1].reward,
+      atNight < jobs[1].reward,
+      after < later,
+      later < full,
+      full === jobs[1].reward,
+      mission.reward === after,
+      recentDeliveries().length
+    ];
+  });
+  assert.deepEqual(result, [true, 220, 1439, true, true, true, true, true, true, 0]);
+  await page.reload();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('p');
+  await page.getByText('JOBS', { exact: true }).click();
+  await page.getByText('直近24時間の入金　$220', { exact: true }).waitFor();
+});
+
+test('旧版で受けた依頼を元の金額で精算し、次の依頼と当日の需要を引き継ぐ', async t => {
+  const page = await street(t);
+  assert.deepEqual(
+    await page.evaluate(() => {
+      init(42);
+      play();
+      life.dispatch = { day: dayNow(), completed: 1 };
+      startMission(1);
+      delete mission.index;
+      mission.reward = 480;
+      missionIndex = 2;
+      const restored = saveGame() && loadGame();
+      const discounted = dispatchReward(jobs[0]) < jobs[0].reward;
+      const old = mission.vehicle;
+      Object.assign(p, mission.pick);
+      enterExit();
+      update(0.04);
+      Object.assign(old, mission.drop);
+      Object.assign(p, mission.drop);
+      update(0.04);
+      finishMission();
+      return [
+        restored,
+        discounted,
+        cash,
+        stats.jobs,
+        recentDeliveries().length,
+        missionIndex,
+        mission,
+        cars.includes(old)
+      ];
+    }),
+    [true, true, 730, 1, 1, 2, null, false]
+  );
+});

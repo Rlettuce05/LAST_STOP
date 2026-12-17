@@ -297,7 +297,7 @@ function phoneContent(app, { text, head, button, go, leave, openEmp }) {
         leave(() => openEmp('district'))
       );
       break;
-    case 'jobs':
+    case 'jobs': {
       if (careerDef()) {
         head(careerDef().name + ' ・ ' + careerSite().name);
         text(
@@ -308,6 +308,34 @@ function phoneContent(app, { text, head, button, go, leave, openEmp }) {
         go('職場へ', careerSite().door);
       }
       button('応募・出退勤 [J]', leave(careerOpen));
+      head('DISPATCH　単発の依頼');
+      if (mission) {
+        text(mission.name + '　確定 $' + mission.reward);
+        text(
+          mission.stage === 'pickup'
+            ? mission.vehicle
+              ? '指定車両に乗車 [F]'
+              : '荷物を回収 [E]'
+            : mission.vehicle
+            ? '指定地点で停止'
+            : '荷物を届ける [E]'
+        );
+        button('依頼先を地図で見る', leave(toggleMap));
+        if (waypoint)
+          button('今の案内を終了して依頼先を案内', () => {
+            waypoint = null;
+            closePhone();
+          });
+      } else {
+        text('窓口で受注できます。単価は地域の需要と直近24時間の納品状況で変わります。');
+        for (const offer of dispatchOffers()) text(offer.label);
+      }
+      go('配送窓口へ', facilities.find(b => b.type === 'job').door);
+      const receipts = recentDeliveries();
+      if (receipts.length) {
+        head('直近24時間の入金　$' + receipts.reduce((sum, r) => sum + r.pay, 0));
+        for (const r of receipts.slice(0, 3)) text(careerTime(r.at) + '　' + r.name + '　+$' + r.pay);
+      }
       if (life.slips?.length) {
         head('給与・利益明細');
         for (const s of life.slips)
@@ -331,6 +359,7 @@ function phoneContent(app, { text, head, button, go, leave, openEmp }) {
           go(c.name + '　基本 $' + c.rate + '/時' + (careerEligible(c) ? '' : '　応募制限あり'), site.door);
         }
       break;
+    }
     case 'bank': {
       head('現金 $' + cash + '　預金 $' + life.bank);
       text('事業融資 $' + emp.loan + '　限度額 $' + creditLimit() + '　日次利息 2%');

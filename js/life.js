@@ -175,6 +175,14 @@ function renderLife(tab, target) {
   let d = life.districts[blockId(position())];
   if (tab === 'street') return streetPanel(target, add, button);
   if (tab === 'select') {
+    if (target.every(o => o.kind === 'job') && !mission) {
+      $('lifeTitle').textContent = 'DISPATCH　単発の依頼';
+      add('受ける仕事を選んでください。車両回収には指定の車を使います。');
+      add(
+        '報酬は受注時に確定します。納品後は地域の需要に応じて単価が下がり、24時間かけて戻ります。',
+        'muted'
+      );
+    }
     for (const a of target)
       button(a.label, () => {
         closeLife();
