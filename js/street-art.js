@@ -190,11 +190,11 @@ function drawStreet() {
       for (let i = 0; i < 3; i++) circ(i * 4 - 5, i % 2 ? 3 : -2, 2.6, '#9faeaf');
     }
     const near = !p.car && dist(o, p) < 49;
-    if (!p.seat && !p.car && (near || !st.discoveries.includes(o.id))) {
+    if (!p.seat && !p.car && !p.kite && (near || !st.discoveries.includes(o.id))) {
       const y = (o.kind === 'commons' ? -59 : -28) + Math.sin(time * 2.7) * 1.8;
       const color = near ? '#ffda80' : '#fff3c7';
       circ(0, y, near ? 9 : 5, '#283f43');
-      if (near) txt('E', 0, y + 4, color, 11, 'center', 800);
+      if (near && !touchDevice.matches) txt('E', 0, y + 4, color, 11, 'center', 800);
       else
         poly(
           [

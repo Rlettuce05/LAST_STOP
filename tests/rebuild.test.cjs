@@ -5023,7 +5023,10 @@ test('新車は空き枠に引き渡し、満車なら代金を請求しない',
     p.y = a.y;
     const count = cars.length,
       initial = cash;
-    for (let k = 0; k < 7; k++) interact();
+    for (let k = 0; k < 7; k++) {
+      interact();
+      $('lifeBody').querySelectorAll('button')[1].click();
+    }
     const extra = cars.slice(count);
     return [
       extra.length > 0 && extra.length < 7,
@@ -5140,4 +5143,262 @@ test('中古車の試乗で大破・入院・拘禁・回収先満車を処理�
     return out;
   });
   assert.deepEqual(result, Array(4).fill([true, true, true, true, true, true]));
+});
+
+test('行動ボタンで乗降し、押している間のHUD更新でも攻撃に化けず、街をクリックすると撃てる', async t => {
+  const page = await street(t);
+  const button = key => page.locator('#prompt [data-action="' + key + '"]');
+  await page.evaluate(() => {
+    init(42);
+    play();
+  });
+  await page.keyboard.press('2');
+  const ammo = await page.evaluate(() => p.ammo);
+  const box = await button('f').boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.evaluate(() => {
+    for (let j = 0; j < 30; j++) {
+      update(0.04);
+      render(0.04);
+    }
+  });
+  await page.mouse.up();
+  await button('c').click();
+  await button('x').click();
+  assert.deepEqual(
+    await page.evaluate(() => [p.car?.owned, p.car?.hornAt === time, p.car?.lamps, p.ammo, wanted]),
+    [true, true, true, ammo, 0]
+  );
+  await button('f').click();
+  assert.deepEqual(await page.evaluate(() => [!!p.car, p.cool, mouse.down, keys.size, bullets.length]), [
+    false,
+    0,
+    false,
+    0,
+    0
+  ]);
+  await page.mouse.click(770, 355);
+  assert.deepEqual(await page.evaluate(() => [p.ammo, bullets.length]), [ammo - 1, 1]);
+});
+
+test('開始地点で60秒待っても通過車は自分の車の乗車操作を奪わず、離れれば乗車できる', async t => {
+  const page = await street(t);
+  assert.deepEqual(
+    await page.evaluate(() => {
+      init(42);
+      play();
+      const own = nearCar();
+      let changes = 0,
+        passed = false;
+      for (let j = 0; j < 1500; j++) {
+        update(0.04);
+        if (nearCar() !== own) changes++;
+        if (cars.some(v => v.traffic && dist(p, v) < dist(p, own))) passed = true;
+      }
+      const traffic = cars.find(v => v.traffic && !v.dead && !v.eventLocked && dist(v, p) > 200);
+      p.x = traffic.x;
+      p.y = traffic.y;
+      return [own.owned, passed, changes, nearCar() === traffic];
+    }),
+    [true, true, 0, true]
+  );
+});
+
+test('会話・乗車の表示が古くなっても同名の別の相手に切り替わらず、車両窃盗は取り消せる', async t => {
+  const page = await street(t);
+  let dialogs = 0;
+  page.on('dialog', async d => {
+    dialogs++;
+    await d.dismiss();
+  });
+  const prompt = key => page.locator('#prompt [data-action="' + key + '"]');
+  await page.evaluate(() => {
+    init(42);
+    play();
+    Object.assign(p, { x: 327, y: 490 });
+    updateUI();
+  });
+  assert.deepEqual(
+    await page.locator('#prompt button').evaluateAll(list => list.map(b => b.dataset.action)),
+    ['e', 't', 'f']
+  );
+  await page.evaluate(() => {
+    const a = nearResident();
+    const b = people.find(n => n !== a && n.residentId && !n.dead && !n.onBoard && !n.panic);
+    life.residents[b.residentId].name = life.residents[a.residentId].name;
+    Object.assign(b, { x: p.x, y: p.y });
+    a.x += 150;
+    nearCar().x += 200;
+    cars.push(vehicle(p.x, p.y + 30, 0, '#abc'));
+  });
+  // No render between the change and click. Playwright clicks the stale control.
+  await prompt('t').click();
+  assert.equal(await page.evaluate(() => mode), 'play');
+  await page.evaluate(() => {
+    nearCar().x += 200;
+    cars.push(vehicle(p.x, p.y + 30, 0, '#abc'));
+  });
+  await prompt('f').click();
+  assert.equal(dialogs, 0);
+  await prompt('f').click();
+  assert.equal(dialogs, 1);
+  assert.deepEqual(await page.evaluate(() => [wanted, stats.stolen, p.cool, !!p.car]), [0, 0, 0, false]);
+});
+
+test('小画面の行動ボタンがプレイヤーと両手の操作を隠さず、タップで座ったまま会話できる', async t => {
+  const { page } = await touchStreet(t);
+  for (const [width, height] of [
+    [320, 568],
+    [375, 667],
+    [568, 320],
+    [844, 390]
+  ]) {
+    await page.setViewportSize({ width, height });
+    assert.deepEqual(
+      await page.evaluate(() => {
+        document.body.classList.add('largeText');
+        Object.assign(p, { x: 327, y: 490 });
+        resize();
+        updateUI();
+        const r = $('prompt').getBoundingClientRect();
+        const blocked = [...document.querySelectorAll('#stick,#touch button,#streetStatus')].filter(b => {
+          const q = b.getBoundingClientRect();
+          return q.width && q.left < r.right && q.right > r.left && q.top < r.bottom && q.bottom > r.top;
+        });
+        const hits = [...$('prompt').children].map(b => {
+          const q = b.getBoundingClientRect();
+          return (
+            q.height >= 36 &&
+            q.left >= 0 &&
+            q.right <= innerWidth &&
+            b.scrollWidth <= b.clientWidth + 1 &&
+            b.contains(document.elementFromPoint(q.x + q.width / 2, q.y + q.height / 2))
+          );
+        });
+        return [r.top > innerHeight / 2 + 18, blocked.length, hits];
+      }),
+      [true, 0, [true, true, true]],
+      String(width)
+    );
+  }
+  await page.evaluate(() => {
+    p.x = 412;
+    p.y = 488;
+    updateUI();
+  });
+  const tap = key => page.locator('#prompt [data-action="' + key + '"]').tap();
+  await tap('e');
+  await tap('t');
+  await page.getByRole('button', { name: '時計塔の裏について聞く' }).waitFor();
+  await page.locator('#lifeClose').tap();
+  assert.deepEqual(await page.evaluate(() => [p.seat, mode, p.cool, mouse.down]), [
+    'row-bench',
+    'play',
+    0,
+    false
+  ]);
+  await tap('e');
+  assert.equal(await page.evaluate(() => p.seat), null);
+});
+
+test('大きな買い物は支払前に残高を示す。残高不足、取消、確定、購入済みを区別する', async t => {
+  const page = await street(t);
+  const setCounter = (type, kind, cash) =>
+    page.evaluate(
+      ({ type, kind, cash: money }) => {
+        init(42);
+        play();
+        cash = money;
+        enterBuilding(facilities.find(b => b.type === type));
+        const a = scene.actions.find(a => a.kind === kind);
+        p.x = a.x;
+        p.y = a.y;
+        updateUI();
+      },
+      { type, kind, cash }
+    );
+  await setCounter('garage', 'buycar', 499);
+  const use = () => page.locator('#prompt [data-action=e]').click();
+  await use();
+  const body = page.locator('#lifeBody');
+  assert.match(await body.innerText(), /あと \$1 必要/);
+  assert.equal(await body.getByText('$500 を支払う').isDisabled(), true);
+  await page.keyboard.press('Escape');
+  await setCounter('arms', 'shot', 325);
+  await use();
+  assert.match(await body.innerText(), /購入後 \$25/);
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Enter');
+  assert.deepEqual(await page.evaluate(() => [mode, cash, !!p.hasShot]), ['play', 325, false]);
+  await page.keyboard.press('e');
+  await body.getByText('$300 を支払う').click();
+  await use();
+  assert.deepEqual(await page.evaluate(() => [mode, cash, p.weapon, !!p.hasShot, bullets.length, wanted]), [
+    'play',
+    25,
+    3,
+    true,
+    0,
+    0
+  ]);
+});
+
+test('探索と詳細の両表示で近くの行動や既存ボタンの中央に別の操作がかぶらない', async t => {
+  for (const touch of [true, false]) {
+    const page = await street(t, { touch });
+    const sizes = touch
+      ? [
+          [320, 568],
+          [360, 640],
+          [375, 667],
+          [414, 896],
+          [568, 320],
+          [667, 375],
+          [844, 390],
+          [915, 412],
+          [1024, 768]
+        ]
+      : [
+          [800, 600],
+          [960, 540],
+          [1024, 768],
+          [1280, 720],
+          [1440, 900]
+        ];
+    for (const [width, height] of sizes) {
+      await page.setViewportSize({ width, height });
+      const blocked = await page.evaluate(() => {
+        const problems = [];
+        for (const detail of [false, true])
+          for (const large of [false, true])
+            for (const loc of ['start', 'drive', 'triple', 'seated', 'counter']) {
+              init(42);
+              play();
+              hudFull = detail;
+              document.body.classList.toggle('largeText', large);
+              if (loc === 'drive') enterExit();
+              if (loc === 'triple') Object.assign(p, { x: 327, y: 490 });
+              if (loc === 'seated') {
+                Object.assign(p, { x: 412, y: 488 });
+                interact();
+              }
+              if (loc === 'counter') {
+                enterBuilding(facilities.find(b => b.type === 'shop'));
+                Object.assign(p, { x: 635, y: 190 });
+              }
+              updateUI();
+              for (const b of document.querySelectorAll(
+                '#prompt button,#hud .quick-actions button,#hud .street-tools button,#stick,#touch button'
+              )) {
+                const q = b.getBoundingClientRect();
+                if (q.width && !b.contains(document.elementFromPoint(q.x + q.width / 2, q.y + q.height / 2)))
+                  problems.push([detail, large, loc, b.id || b.dataset.key || b.dataset.action]);
+              }
+            }
+        return problems;
+      });
+      assert.deepEqual(blocked, [], width + ' × ' + height);
+    }
+  }
 });

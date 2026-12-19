@@ -133,7 +133,7 @@ function buyNewCar() {
   const door = scene.b.door;
   const q = [26, -96, 172, 232].map(dx => ({ x: door.x + dx, y: door.y + 63 })).find(q => curbSpace(q));
   if (!q) return feed('引き渡し場所が満車です。整備工場前に空きができたらお越しください。', true);
-  if (!pay(500)) return;
+  if (!pay(counterPrices.buycar)) return;
   const v = vehicle(q.x, q.y, 0, '#a2b8a9');
   Object.assign(v, { owned: true, owner: 'player' });
   cars.push(v);
@@ -196,9 +196,9 @@ function collectDemo(v) {
   if (nearby) feed(lot.name + ' の係員が車を回収しました。');
 }
 
-function demoPrompt(v) {
+function demoReadout(v) {
   const meters = Math.ceil(v.trial.left / 3);
-  return '試乗　' + (meters ? '残り' + meters + 'm' : '終了') + '　[F] 降りる';
+  return '試乗　' + (meters ? '残り' + meters + 'm' : '終了');
 }
 
 function usedCarOptions() {

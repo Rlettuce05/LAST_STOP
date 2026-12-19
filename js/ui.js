@@ -11,26 +11,115 @@ const WEAPON_SVGS = {
 
 let lastWeaponArt = '';
 const touchDevice = matchMedia('(pointer: coarse)');
-const touchPrompts = { '[E]': '調べる', '[F]': '乗降', '[T]': '会話' };
+const touchPrompts = { e: '調べる', f: '乗降', t: '会話' };
 
-function setPrompt(text) {
-  const el = $('prompt');
-  if (!text) {
-    el.replaceChildren();
-    return;
-  }
-  const nodes = [];
-  for (const part of String(text).split(/(\[[A-Z0-9]+\])/)) {
-    if (!part) continue;
-    if (/^\[[A-Z0-9]+\]$/.test(part)) {
-      const k = document.createElement('kbd');
-      k.textContent = touchDevice.matches ? touchPrompts[part] || part : part;
-      nodes.push(k);
-    } else {
-      nodes.push(document.createTextNode(part));
+function boardingLabel(v) {
+  if (v.stolen && !canDrive(v)) return '盗難車に乗る';
+  if (v.driver === 'npc') return '車両を奪う';
+  if (!canDrive(v)) return '無許可で乗る（窃盗）';
+  if (v.owned || v.owner === 'player') return '自分の車に乗る';
+  return v.club != null ? v.kind + ' に乗る' : '貸与車に乗る';
+}
+
+// The HUD can be a few frames behind a passing car or a walking resident.
+// Keep the identity of each target so a click cannot silently switch actions.
+function streetPrompts() {
+  const choices = [];
+  const add = (key, label, target, danger = false) => choices.push({ key, label, target, danger });
+  let note = '';
+  const touch = touchDevice.matches;
+  if (p.car) {
+    const car = p.car;
+    if (atDepot()) add('e', '返却・給与精算', car);
+    else if (garageFuelTarget()) add('e', '給油 $25', car);
+    if (shift && car === shift.vehicle && !atDepot()) {
+      const rider = shift.bus?.rider || (!shift.returning && shift.stage === 1 && shift.rider);
+      if (rider) add('t', '乗客と話す', rider);
     }
+    if (car.trial) note = demoReadout(car);
+    if (!touch || note || choices.length || Math.abs(car.speed) < 2) add('f', '降車', car);
+    if (!touch && choices.length === 1 && !note) {
+      add('c', 'ホーン', car);
+      add('x', 'ライト', car);
+    }
+  } else if (p.kite) {
+    note = kiteReadout(touch);
+    add('e', p.kite.snagged ? '手を離す' : '返す', p.kite);
+  } else {
+    const a = !p.seat && actionNear(),
+      person = nearResident(),
+      car = !p.seat && nearCar();
+    if (p.seat) add('e', '立ち上がる', p.seat);
+    else if (a)
+      add(
+        'e',
+        a.label,
+        a.ref ?? a.object ?? [a.kind, a.i, a.table, a.x, a.y].join('/'),
+        ['rob', 'steal'].includes(a.kind)
+      );
+    if (person)
+      add(
+        't',
+        tableNeighbor()?.guest === person
+          ? '相席の人と話す'
+          : person.chat
+          ? '立ち話中の二人と話す'
+          : life.residents[person.residentId].name + ' と話す',
+        person
+      );
+    if (car) add('f', boardingLabel(car), car, !canDrive(car) && !car.stolen);
   }
-  el.replaceChildren(...nodes);
+  return { choices, note };
+}
+
+function samePrompt(a, b) {
+  return a.key === b.key && a.label === b.label && a.target === b.target && a.danger === b.danger;
+}
+
+function promptButton(choice) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.dataset.action = choice.key;
+  button.classList.toggle('risky', choice.danger);
+  const kbd = document.createElement('kbd');
+  kbd.textContent = touchDevice.matches ? touchPrompts[choice.key] : '[' + choice.key.toUpperCase() + ']';
+  const label = document.createElement('span');
+  label.textContent = choice.label;
+  button.append(kbd, label);
+  button.onclick = () => {
+    if (mode !== 'play') return;
+    button.blur();
+    if (streetPrompts().choices.some(a => samePrompt(a, choice))) keyAction(choice.key);
+    if (mode === 'play') updateUI();
+  };
+  return button;
+}
+
+let visiblePrompts = [];
+function updatePrompts() {
+  const el = $('prompt');
+  const { choices, note } = streetPrompts();
+  const touch = touchDevice.matches;
+  const next = choices.map(choice => {
+    const old = visiblePrompts.find(a => a.touch === touch && samePrompt(a, choice));
+    return old || { ...choice, touch, button: promptButton(choice) };
+  });
+  // Leave stable buttons in place between pointerdown and click, even when
+  // a passenger arrives or the test drive's distance changes.
+  let readout = el.querySelector(':scope > span');
+  if (note) {
+    if (!readout) {
+      readout = document.createElement('span');
+      el.prepend(readout);
+    }
+    if (readout.textContent !== note) readout.textContent = note;
+  } else readout?.remove();
+  for (const old of visiblePrompts) if (!next.includes(old)) old.button.remove();
+  for (let i = 0; i < next.length; i++) {
+    const current = el.children[i + (note ? 1 : 0)];
+    if (next[i].button !== current) el.insertBefore(next[i].button, current || null);
+  }
+  visiblePrompts = next;
 }
 
 function feed(s, bad = false) {
@@ -211,30 +300,6 @@ function updateBaseHUD() {
     : '街を探索する。DISPATCHで仕事を受けられます。';
   if (mission && !scene)
     $('objective').textContent += ' （' + Math.round(dist(p, mission.target) / 3) + ' m）';
-  let a = actionNear(),
-    v = nearCar();
-  setPrompt(
-    atDepot()
-      ? '[E] 返却・給与精算'
-      : p.car
-      ? garageFuelTarget()
-        ? '[E] 給油 $25 / [F] 降車'
-        : '[F] 車両から降りる'
-      : a
-      ? '[E] ' + a.label
-      : v
-      ? '[F] ' +
-        (v.driver === 'npc'
-          ? '車両を奪う'
-          : canDrive(v)
-          ? v.owned
-            ? '自分の車に乗る'
-            : v.club != null
-            ? v.kind + ' に乗る'
-            : '貸与車に乗る'
-          : '無許可で乗る（窃盗）')
-      : ''
-  );
   $('district').textContent = scene
     ? scene.b.name
     : names[clamp(Math.floor(p.x / 600), 0, 4)] +
@@ -423,16 +488,6 @@ function updateLifeHUD() {
   let d = life.districts[blockId(position())];
   $('districtLife').textContent =
     '治安 ' + Math.round(d.safety) + ' / 景気 ' + Math.round(d.trade) + ' / 未処理事件 ' + life.casePoints;
-  let a = nearResident();
-  if (a && !p.car) {
-    const instruction = actionNear();
-    if (!instruction || a.routine || a.role === 'clerk')
-      setPrompt(
-        (instruction ? '[E] ' + instruction.label + '　' : '') +
-          '[T] ' +
-          (a.chat ? '立ち話中の二人と話す' : life.residents[a.residentId].name + ' と話す')
-      );
-  }
 }
 
 function updateEnterpriseHUD() {
@@ -549,14 +604,7 @@ function updateStreetHud() {
   $('hudToggle').setAttribute('aria-pressed', String(hudFull));
   $('soundToggle').textContent = soundEnabled ? '音あり [U]' : '消音 [U]';
   $('soundToggle').setAttribute('aria-pressed', String(soundEnabled));
-  if (shift?.bus?.rider && p.car === shift.vehicle && !atDepot()) setPrompt('[T] 乗客と話す　[F] 降車');
-  else if (shift?.rider && shift.stage === 1 && p.car === shift.vehicle && !shift.returning)
-    setPrompt('[T] 乗客と話す　[F] 降車');
-  else if (p.car?.trial) setPrompt(demoPrompt(p.car));
-  else if (p.kite) setPrompt(kitePrompt(touchScreen));
-  else if (p.seat) setPrompt(tableNeighbor() ? '[T] 相席の人と話す　[E] 立つ' : '[E] 立ち上がる');
-  else if (p.car && !atDepot() && !garageFuelTarget())
-    setPrompt(touchScreen ? '' : '[F] 降車　[C] ホーン　[X] ライト');
+  updatePrompts();
   if (!scene) {
     const i = blockId(p),
       place = placeByBlock.get(i);

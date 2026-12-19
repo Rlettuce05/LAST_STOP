@@ -375,6 +375,35 @@ body:has(#phoneOverlay:not(.hidden)) #hud {
     text-wrap: balance;
     padding: 6px 10px;
   }
+  body #hud #streetReadout #prompt {
+    padding: 3px;
+    gap: 3px;
+    font-size: 12px;
+  }
+  body.largeText #hud #streetReadout #prompt {
+    font-size: 14px;
+  }
+  #prompt button {
+    min-height: 36px;
+    min-width: 0;
+    padding: 4px 7px;
+    gap: 4px;
+    justify-content: center;
+    text-align: center;
+  }
+  /* Keep the player visible when several actions share a short screen. */
+  #prompt:has(button + button) {
+    flex-wrap: nowrap;
+    align-items: stretch;
+  }
+  #prompt:has(button + button) kbd {
+    display: none;
+  }
+  #prompt button span {
+    overflow-wrap: anywhere;
+    word-break: keep-all;
+    text-wrap: balance;
+  }
 }
 @media (pointer: coarse) and (max-height: 480px) {
   #streetReadout {
@@ -392,5 +421,45 @@ body:has(#phoneOverlay:not(.hidden)) #hud {
     right: 5px;
     width: 39vw;
     transform: none;
+  }
+}
+
+/* In detailed mode the radar also contains the life, talk and business buttons. */
+@media (pointer: coarse) and (min-height: 501px) {
+  #hud:not(.explore) .street-tools {
+    top: 137px;
+    bottom: auto;
+    right: 10px;
+  }
+  #hud:not(.explore) #feed {
+    top: 177px;
+  }
+}
+@media (pointer: coarse) and (max-width: 540px) and (min-height: 501px) {
+  #hud:not(.explore) .radar-shell {
+    width: 62px;
+    height: 62px;
+  }
+  #hud:not(.explore) #leftHud {
+    gap: 4px;
+  }
+  #hud:not(.explore) .street-tools button {
+    padding-inline: 4px;
+  }
+}
+@media (pointer: coarse) and (max-height: 500px) and (min-width: 520px) {
+  #hud:not(.explore) #leftHud #miniwrap {
+    bottom: 7px;
+    grid-template-columns: 52px minmax(0, 1fr);
+    padding: 4px 7px;
+  }
+  #hud:not(.explore) .radar-shell {
+    width: 52px;
+    height: 52px;
+  }
+  #hud:not(.explore) #streetReadout {
+    bottom: 74px;
+    left: 160px;
+    width: calc(100% - 270px);
   }
 }

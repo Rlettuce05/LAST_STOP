@@ -7,6 +7,8 @@ const BUILD_VERSION = 'REBUILD 06',
   SHIFT_ABSENCE = 240,
   WAGE_TRADE_BASE = 72;
 
+const counterPrices = { buycar: 500, shot: 300 };
+
 const $ = id => document.getElementById(id),
   canvas = $('game'),
   g = canvas.getContext('2d'),
@@ -349,7 +351,7 @@ function interior(b) {
       b.type === 'bank' ? 'bank' : b.type === 'arms' ? 'ammo' : 'food'
     );
     action(550, 180, 'レジを強奪', 'rob');
-    if (b.type === 'arms') action(720, 195, '散弾銃を購入 $300', 'shot');
+    if (b.type === 'arms') action(720, 195, '散弾銃を購入 $' + counterPrices.shot, 'shot');
     if (b.type === 'shop') {
       for (let i = 0; i < 3; i++) solid(95 + i * 115, 195, 64, 200, 'shelf');
       solid(30, 35, 480, 58, 'cooler');
@@ -382,7 +384,7 @@ function interior(b) {
     solid(555, 70, 160, 70, 'rack');
     action(180, 160, '車両を修理 $100', 'repair');
     action(180, 265, '近くの車に給油 $25', 'refuel');
-    action(550, 350, '新車を購入 $500', 'buycar');
+    action(550, 350, '新車を購入 $' + counterPrices.buycar, 'buycar');
   } else if (b.type === 'home') {
     solid(55, 60, 180, 95, 'bed');
     solid(530, 65, 180, 85, 'table');

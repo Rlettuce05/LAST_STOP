@@ -305,12 +305,25 @@ function canDrive(v) {
 }
 
 function nearCar() {
-  return !scene
-    ? nearest(
-        cars.filter(v => !v.dead && !v.eventLocked),
-        52
-      )
-    : null;
+  if (scene) return null;
+  // Passing traffic must not take the F key away from a permitted vehicle.
+  let closest = null,
+    permitted = null;
+  let distance = 52,
+    permittedDistance = distance;
+  for (const v of cars) {
+    if (v.dead || v.eventLocked || Math.abs(v.x - p.x) >= 52 || Math.abs(v.y - p.y) >= 52) continue;
+    const d = dist(p, v);
+    if (d < distance) {
+      closest = v;
+      distance = d;
+    }
+    if (d < permittedDistance && canDrive(v)) {
+      permitted = v;
+      permittedDistance = d;
+    }
+  }
+  return closest?.traffic && permitted ? permitted : closest;
 }
 
 function enterExit() {

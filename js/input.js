@@ -163,11 +163,9 @@ function handleWorldAction(a) {
       }
       break;
     case 'shot':
-      if (!p.hasShot && pay(300)) {
-        p.hasShot = true;
-        p.weapon = 3;
-        feed('散弾銃を購入');
-      } else if (p.hasShot) feed('散弾銃は所持済み');
+    case 'buycar':
+      if (a.kind === 'shot' && p.hasShot) feed('散弾銃は所持済み');
+      else openLife('purchase', a);
       break;
     case 'heal':
       if (pay(80)) {
@@ -219,9 +217,6 @@ function handleWorldAction(a) {
       }
       break;
     }
-    case 'buycar':
-      buyNewCar();
-      break;
     case 'bank':
       openLife();
       break;

@@ -737,8 +737,11 @@ kbd {
   color: #ffe29e;
 }
 
-/* Contextual Prompt Pill */
+/* Contextual actions */
 #prompt {
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
   position: absolute;
   bottom: 52px;
   left: 50%;
@@ -746,11 +749,11 @@ kbd {
   background: rgba(11, 20, 28, 0.92);
   border: 1px solid rgba(245, 185, 66, 0.55);
   box-shadow: 0 6px 22px rgba(0, 0, 0, 0.6);
-  padding: 8px 16px;
+  padding: 3px;
   color: #f9e8c3;
   max-width: 56vw;
   text-align: center;
-  border-radius: 999px;
+  border-radius: 13px;
   font: 600 12.5px var(--font-ui);
   display: inline-flex;
   align-items: center;
@@ -758,6 +761,65 @@ kbd {
   gap: 6px;
   flex-wrap: wrap;
   backdrop-filter: blur(8px);
+}
+
+#prompt > span {
+  padding-inline: 6px;
+}
+
+#prompt button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  min-height: 32px;
+  font: inherit;
+  text-align: left;
+  border-radius: 9px;
+  background: #efc3771a;
+  color: #ffeac4;
+}
+
+#prompt button[data-action="t"] {
+  background: #65d9b524;
+  color: #b4ffe5;
+}
+
+#prompt button[data-action="t"] kbd {
+  color: inherit;
+  border-color: #71d6b480;
+  background: #65d9b518;
+}
+
+#prompt button.risky {
+  background: #ee74552e;
+  color: #ffb29e;
+}
+
+#prompt button.risky kbd {
+  color: inherit;
+  border-color: #ff927b77;
+  background: #e3775a18;
+}
+
+#prompt button:hover {
+  background: #efc37738;
+}
+
+#prompt button[data-action="t"]:hover {
+  background: #65d9b542;
+}
+
+#prompt button.risky:hover {
+  background: #d1584059;
+}
+
+#prompt button:active {
+  transform: scale(0.97);
+}
+
+#prompt kbd {
+  white-space: nowrap;
 }
 
 #prompt:empty {

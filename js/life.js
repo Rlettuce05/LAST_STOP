@@ -163,6 +163,7 @@ function renderLife(tab, target, reply) {
     overview: '生活と資産',
     social: '住民との会話',
     crime: '行動の確認',
+    purchase: '購入の確認',
     law: '刑事手続き'
   }[tab];
   let add = (t, cls = '') => {
@@ -202,6 +203,39 @@ function renderLife(tab, target, reply) {
   if (tab === 'fleet') return fleetMenu(add, button);
   if (tab === 'usedCar') return salePanel(target, add, button);
   if (tab === 'paint') return paintMenu(target, add, button);
+  if (tab === 'purchase') {
+    const price = counterPrices[target.kind];
+    add(target.label);
+    add(
+      '所持金 $' +
+        cash +
+        (cash < price ? '　あと $' + (price - cash) + ' 必要です' : '　購入後 $' + (cash - price))
+    );
+    add(
+      target.kind === 'buycar'
+        ? '車は店の外でお渡しします。満車のときは代金がかかりません。'
+        : '購入するとその場で装備します。',
+      'muted'
+    );
+    button('購入をやめる', closeLife);
+    button(
+      '$' + price + ' を支払う',
+      () => {
+        if (mode !== 'life' || lifeTab !== tab) return;
+        closeLife();
+        if (!availableActions().some(a => a.kind === target.kind)) return;
+        if (target.kind === 'buycar') buyNewCar();
+        else if (!p.hasShot && pay(price)) {
+          p.hasShot = true;
+          equip(3);
+          feed('散弾銃を購入');
+        }
+        updateUI();
+      },
+      cash < price
+    );
+    return;
+  }
   if (tab === 'crime') {
     add('この行動は犯罪として記録されます。勤務・住民との関係・周辺店舗にも影響します。');
     button(target.label + '（実行）', () => {

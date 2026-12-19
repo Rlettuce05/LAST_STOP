@@ -193,13 +193,13 @@ function kiteTick(dt) {
   }
 }
 
-function kitePrompt(touch) {
-  if (p.kite.snagged) return '↓ 南の噴水へ歩く　[E] 手を離す';
+function kiteReadout(touch) {
+  if (p.kite.snagged) return '↓ 南の噴水へ歩く';
   const wind = hillWind(time);
   const arrow = wind.angle < -0.95 ? '↑' : wind.angle < -0.32 ? '↗' : '→';
   const upwind = arrow === '↑' ? '↓' : arrow === '↗' ? '↙' : '←';
   const action = p.kite.reeling ? upwind + ' 走って放す' : touch ? '糸巻きで引く' : '[SPACE] 引く';
-  return '風' + arrow + '　' + Math.round(p.kite.z / 3) + 'm　' + action + '　[E] 返す';
+  return '風' + arrow + '　' + Math.round(p.kite.z / 3) + 'm　' + action;
 }
 
 function kiteGuide(button, q, label) {

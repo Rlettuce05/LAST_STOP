@@ -309,7 +309,7 @@ function drawPriceTag() {
   rect(-16, -9, 9, 5, yellow);
 }
 
-function drawCar(v) {
+function drawCar(v, boarding = false) {
   g.save();
   g.translate(v.x, v.y);
   g.rotate(v.dir);
@@ -366,6 +366,13 @@ function drawCar(v) {
   }
   if (v === p.car) {
     outline(-27, -14, 54, 28, '#e7d7a0', 1.5);
+  } else if (boarding) {
+    const color = canDrive(v) || v.stolen ? '#ffdc86' : '#ff977e';
+    for (const x of [-28, 28])
+      for (const y of [-15, 15]) {
+        line(x, y, x * 0.68, y, color, 2 / zoom);
+        line(x, y, x, y * 0.54, color, 2 / zoom);
+      }
   }
   g.restore();
 }
@@ -478,8 +485,32 @@ function drawActor(a, player = false, showName = false) {
       line(a.x + side * 6, y - 5, a.x, y, '#7de6bd', 3);
     }
   } else if (showName && !fairRole(a)) {
-    let r = life.residents[a.residentId];
-    if (r) txt(r.name, a.x, a.y - 23, '#f5e8c7', 10, 'center', 700);
+    const r = life.residents[a.residentId];
+    if (r && !(a.speech?.until > time)) {
+      g.save();
+      g.translate(a.x, a.y - 16);
+      g.scale(1 / zoom, 1 / zoom);
+      const small = zoom < 0.8;
+      const size = preferences.large ? 14 : 11;
+      const width = small ? 18 : r.name.length * size + 8;
+      const ink = '#103737ed';
+      poly(
+        [
+          [-4, -6],
+          [4, -6],
+          [0, -1]
+        ],
+        ink
+      );
+      g.fillStyle = ink;
+      g.beginPath();
+      g.roundRect(-width / 2, -size - 10, width, size + 5, 5);
+      g.fill();
+      if (small) {
+        for (const x of [-4, 0, 4]) circ(x, -size / 2 - 7, 1.2, '#a9f6dc');
+      } else txt(r.name, 0, -10, '#b4ffe5', size, 'center', 700);
+      g.restore();
+    }
   }
 }
 
@@ -725,7 +756,8 @@ function renderWorld() {
   }
   careerDraw();
   let b = worldPeople();
-  const speaker = nearResident();
+  const speaker = !p.kite && nearResident();
+  const boarding = mode === 'play' && !p.car && !p.kite && !p.seat && nearCar();
   for (let a of b) if (a.dead) drawActor(a);
   for (let d of worldDrops()) {
     rect(d.x - 7, d.y - 4, 14, 8, '#a4ce91');
@@ -734,7 +766,7 @@ function renderWorld() {
   if (!scene)
     for (let v of cars)
       if (Math.abs(v.x - cam.x) < Vw / (2 * zoom) + 70 && Math.abs(v.y - cam.y) < Vh / (2 * zoom) + 70)
-        drawCar(v);
+        drawCar(v, v === boarding);
   for (let a of b)
     if (
       !a.dead &&
