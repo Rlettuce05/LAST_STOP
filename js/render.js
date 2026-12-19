@@ -282,10 +282,11 @@ function drawCar(v) {
   if (v.owned && !v.driver) {
     circ(0, 0, 3, '#d1edaa');
   }
-  if (v.workVehicle) {
+  if (v.workVehicle && v.kind === 'バス' && !v.dead) drawCityBus(v);
+  else if (v.workVehicle) {
     rect(-9, -8, 18, 16, '#34575c');
     txt(
-      v.kind === '救急車' ? '+' : v.kind === 'バス' ? 'BUS' : v.kind === 'タクシー' ? 'T' : 'D',
+      v.kind === '救急車' ? '+' : v.kind === 'タクシー' ? 'T' : 'D',
       0,
       4,
       '#f7e4ac',
@@ -633,6 +634,7 @@ function renderWorld() {
     g.drawImage(cityLayer, 0, 0);
     drawPlaces();
     drawStreet();
+    drawBusStops();
     for (const block of blocks) {
       const profile = districts[block.i],
         i = block.j * 5 + block.i;
@@ -803,7 +805,7 @@ function careerDraw() {
   }
   if (s) {
     let q = s.target.inside ? careerSite().door : s.target;
-    marker(q, '#efdc80', 'WORK / ' + s.label);
+    if (!s.bus || s.returning) marker(q, '#efdc80', 'WORK / ' + s.label);
     if (s.vehicle && p.car !== s.vehicle) marker(s.vehicle, '#82d6cb', '業務車両');
   } else if (c) marker(careerSite().door, '#efdc80', '勤務先 [J]');
 }

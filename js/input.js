@@ -21,6 +21,10 @@ function worldOptions() {
       } else opts.push(a);
     }
   } else {
+    busStops.forEach((stop, i) => {
+      if (dist(p, stop) < 56)
+        opts.push({ x: stop.x, y: stop.y, kind: 'busStop', i, label: stop.name + ' の路線図を見る' });
+    });
     for (let b of facilities) {
       const state = doorState(b);
       opts.push({
@@ -94,6 +98,9 @@ function interact() {
 
 function handleWorldAction(a) {
   switch (a.kind) {
+    case 'busStop':
+      openLife('bus', a.i);
+      break;
     case 'careerTask':
       careerAct();
       break;

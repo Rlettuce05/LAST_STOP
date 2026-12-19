@@ -88,6 +88,8 @@ function initWalkers() {
 function canPause(a) {
   return (
     availableWitness(a) &&
+    !waitingForBus(a) &&
+    !a.commute &&
     !a.showReturn &&
     !a.detour &&
     !(a.lookUntil > time) &&

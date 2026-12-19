@@ -179,6 +179,7 @@ function renderLife(tab, target, reply) {
     body.append(e);
   };
   let d = life.districts[blockId(position())];
+  if (tab === 'bus') return busPanel(target, add, button);
   if (tab === 'street') return streetPanel(target, add, button);
   if (tab === 'select') {
     if (target.every(o => o.kind === 'job') && !mission) {
@@ -223,11 +224,12 @@ function renderLife(tab, target, reply) {
     return;
   }
   if (tab === 'social') {
+    const onBus = busChat(add, button);
     passengerChat(add, button);
     let a = target || nearResident() || companion(),
       r = a && life.residents[a.residentId];
     if (!r) {
-      if (shift?.rider && p.car === shift.vehicle && shift.stage === 1) return;
+      if (onBus || (shift?.rider && p.car === shift.vehicle && shift.stage === 1)) return;
       let g = nearest(
         worldPeople().filter(a => a.faction >= 0 && !a.dead && a.cityKind === 'patrol'),
         65
@@ -258,6 +260,7 @@ function renderLife(tab, target, reply) {
       });
     }
     body.closest('.modal').scrollTop = 0;
+    if (waitingForBus(a)) add('「' + busStop(shift, shift.count + 1).name + 'まで、環状線に乗るんだ。」', 'conversation');
     tableChat(a, add, button);
     streetConversation(a, add, button);
     groupPanel(a, add, button);

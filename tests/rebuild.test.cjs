@@ -3618,3 +3618,252 @@ test('食堂の大きな文字設定で、タッチパッドと勤務表示が�
     assert.deepEqual(covered, [], width + 'x' + height);
   }
 });
+
+test('環状線の4枚の路線図から、街の目印と車庫を案内できる', async t => {
+  const page = await street(t, { touch: true });
+  await page.setViewportSize({ width: 375, height: 667 });
+  for (let index = 0; index < 4; index++) {
+    const { name, point } = await page.evaluate(i => {
+      init(42);
+      play();
+      resize();
+      const stop = busStops[i];
+      p.x = stop.x;
+      p.y = stop.y;
+      updateUI();
+      render();
+      return { name: stop.name, point: { x: stop.place.x, y: stop.place.y } };
+    }, index);
+    await page.keyboard.press('e');
+    assert.equal(await page.locator('#lifeTitle').innerText(), '環状線　' + name);
+    await page.locator('#lifeBody button').first().tap();
+    assert.deepEqual(await page.evaluate(() => [mode, waypoint]), ['play', point]);
+  }
+  await page.keyboard.press('e');
+  await page.getByRole('button', { name: /BUS DEPOT を地図/ }).tap();
+  assert.ok(await page.evaluate(() => dist(waypoint, busDepot.door) === 0));
+});
+
+function beginBus() {
+  init(42);
+  play();
+  Object.assign(p, busDepot.door);
+  careerHire(
+    careers.find(c => c.id === 'bus'),
+    busDepot
+  );
+  careerStart();
+  p.y += 10;
+  enterExit();
+  if (p.car !== shift.vehicle) throw Error('Bus not found');
+}
+
+test('環状線の待ち客、乗降、車内の会話メモ、下車後の行き先を保存から再開できる', async t => {
+  const page = await street(t, { touch: true });
+  await page.evaluate(beginBus);
+  const id = await page.evaluate(() => {
+    const a = shift.bus.waiting,
+      r = life.residents[a.residentId];
+    r.contact = true;
+    const start = { x: a.x, y: a.y };
+    for (let i = 0; i < 100; i++) update(0.04);
+    if (!shift.bus.ready || dist(start, a) < 10 || dist(a, busStop(shift).wait) > 5 || inviteResident(a))
+      throw Error('Missing walker');
+    if (!saveGame() || !loadGame() || !people.includes(shift.bus.waiting)) throw Error('Waiting save');
+    Object.assign(p.car, shift.target);
+    Object.assign(p, shift.target);
+    for (let i = 0; i < 75; i++) update(0.04);
+    updateUI();
+    render();
+    return a.id;
+  });
+  assert.deepEqual(
+    await page.evaluate(() => {
+      const a = shift.bus.rider;
+      return [
+        a.id,
+        a.onBoard,
+        a.rideId === shift.vehicle.id,
+        shift.count,
+        inviteResident(a),
+        $('careerTaskLine').textContent.includes('発車まで')
+      ];
+    }),
+    [id, true, true, 0, false, true]
+  );
+  await page.keyboard.press('t');
+  await page.getByRole('button', { name: 'この辺りの話を聞く' }).tap();
+  await page.getByRole('button', { name: /凧の丘 をメッセージ/ }).tap();
+  assert.deepEqual(
+    await page.evaluate(() => {
+      const ok = saveGame() && loadGame();
+      const a = shift.bus.rider;
+      for (let i = 0; i < 205; i++) update(0.04);
+      return [
+        ok,
+        shift.bus.saved,
+        shift.count,
+        career.tasks,
+        people.filter(n => n.id === a.id).length,
+        people.includes(a),
+        p.car === shift.vehicle,
+        navigationTarget() === shift.target,
+        waypoint
+      ];
+    }),
+    [true, true, 1, 1, 1, true, true, true, null]
+  );
+  await page.keyboard.press('t');
+  assert.equal(await page.getByRole('button', { name: /メッセージに保存済み/ }).isDisabled(), true);
+  await page.keyboard.press('Escape');
+  const result = await page.evaluate(id => {
+    const a = shift.bus.rider;
+    Object.assign(p.car, shift.target);
+    Object.assign(p, shift.target);
+    for (let i = 0; i < 12; i++) update(0.04);
+    const off = [a.id, !a.onBoard, !a.rideId, dist(a, p) > 30, !blocked(a.x, a.y, a.r), shift.bus.trips];
+    if (!saveGame() || !loadGame()) throw Error('missing exit');
+    const same = people.find(n => n.id === id);
+    for (let i = 0; i < 145; i++) update(0.04);
+    const arrived = !!same.commute?.here && dist(same, busStops[2].destination) <= 16;
+    const history = recallOuting(life.residents[same.residentId], same);
+    openPhone('messages');
+    return { off, arrived, history };
+  }, id);
+  assert.deepEqual(result.off, [id, true, true, true, true, 1]);
+  assert.ok(result.arrived);
+  assert.match(result.history, /バスの運転手/);
+  await page.getByRole('button', { name: /凧の丘 を地図に記す/ }).click();
+  assert.ok(await page.evaluate(() => dist(waypoint, placeByBlock.get(2)) === 0));
+});
+
+test('勤務の途中で返却、早退、大破したときも乗客は1人のまま残り、歩道へ戻る', async t => {
+  const page = await street(t);
+  for (const reason of ['return', 'abort', 'destroy', 'timeout']) {
+    await page.evaluate(beginBus);
+    const result = await page.evaluate(reason => {
+      const v = p.car;
+      Object.assign(v, shift.target);
+      Object.assign(p, shift.target);
+      for (let i = 0; i < 390; i++) update(0.04);
+      const rider = shift.bus.rider,
+        waiting = shift.bus.waiting;
+      if (!rider || !waiting) throw Error('missing passenger');
+      const before = career.tasks;
+      if (reason === 'return' || reason === 'timeout') {
+        requestReturn(shift);
+        if (!rider.onBoard || waitingForBus(waiting) || !saveGame() || !loadGame())
+          throw Error('short service');
+        if (reason === 'return') {
+          Object.assign(p.car, shift.depot);
+          Object.assign(p, shift.depot);
+          interact();
+        } else {
+          time += 81;
+          update(0.04);
+        }
+      } else if (reason === 'destroy') {
+        v.dead = true;
+        update(0.04);
+      } else {
+        enterExit();
+        enterBuilding(busDepot);
+        careerEnd('早退', true);
+        if (scene?.b !== busDepot) throw Error('Lost interior');
+      }
+      const a = people.find(z => z.id === rider.id);
+      return [
+        !!shift,
+        !!a.onBoard,
+        a.rideId,
+        people.filter(z => z.id === rider.id).length,
+        people.some(z => z.id === waiting.id),
+        career.tasks - before,
+        cityOutdoorFree(a.x, a.y, a.r),
+        life.residents[a.residentId].memories[0].text
+      ];
+    }, reason);
+    assert.deepEqual(result, [false, false, null, 1, true, 0, true, 'バスが途中で運休した'], reason);
+  }
+});
+
+test('早発や通過で加算せず、事件を見に行った人を連れ去らず、遅延を一度だけ計上する', async t => {
+  const page = await street(t);
+  await page.evaluate(beginBus);
+  const state = await page.evaluate(() => {
+    const a = shift.bus.waiting;
+    noticeStreet(a, 'watch', a, 8, '何があったの？');
+    update(0.04);
+    const interrupted = !waitingForBus(a);
+    const v = shift.vehicle;
+    Object.assign(p, shift.target);
+    Object.assign(v, shift.target);
+    for (let i = 0; i < 75; i++) update(0.04);
+    const early = shift.count;
+    v.speed = 50;
+    keys.add('shift');
+    keys.add('w');
+    for (let i = 0; i < 51; i++) update(0.04);
+    keys.clear();
+    enterExit();
+    for (let i = 0; i < 530; i++) update(0.04);
+    const passed = shift.count;
+    Object.assign(v, shift.target);
+    Object.assign(p, shift.target);
+    enterExit();
+    for (let i = 0; i < 85; i++) update(0.04);
+    return [interrupted, early, passed, shift.count, shift.delays, career.tasks, !!a.onBoard];
+  });
+  assert.deepEqual(state, [true, 0, 0, 1, 1, 1, false]);
+});
+
+test('車庫で応募して乗務し、実際の衝突が乗客の反応と再会時の記憶に残る', async t => {
+  const page = await street(t);
+  await page.evaluate(() => {
+    init(42);
+    play();
+    Object.assign(p, busDepot.door);
+    updateUI();
+  });
+  await page.keyboard.press('j');
+  await page.getByRole('button', { name: /バス運転手.*応募/ }).click();
+  await page.getByRole('button', { name: /^出勤 \// }).click();
+  await page.keyboard.down('s');
+  await page.evaluate(() => update(0.04));
+  await page.keyboard.up('s');
+  await page.keyboard.press('f');
+  const reaction = await page.evaluate(() => {
+    const v = p.car;
+    Object.assign(p, shift.target);
+    Object.assign(v, shift.target);
+    for (let i = 0; i < 390; i++) update(0.04);
+    const a = shift.bus.rider;
+    const parked = cars.find(u => u.x === 1970 && u.y === 1133);
+    v.x = p.x = parked.x - 55;
+    v.y = p.y = parked.y;
+    v.speed = 130;
+    for (let i = 0; i < 10; i++) update(0.04);
+    return [shift.bus.crash, shift.delays, v.hp < 100, a.speech.text];
+  });
+  assert.deepEqual(reaction, [true, 1, true, 'わっ、ゆっくりでいいよ！']);
+  await page.keyboard.press('t');
+  assert.match(await page.locator('#lifeBody').innerText(), /ゆっくり曲がって/);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('j');
+  assert.match(
+    await page.locator('#careerDescription').innerText(),
+    /住宅口 .*→ 工場通り .*→ 百貨店口 .*→ 食堂通り/
+  );
+  await page.keyboard.press('Escape');
+  assert.match(
+    await page.evaluate(() => {
+      const a = shift.bus.rider;
+      p.car.speed = 0;
+      Object.assign(p, shift.target);
+      Object.assign(p.car, shift.target);
+      for (let i = 0; i < 20; i++) update(0.04);
+      return recallOuting(life.residents[a.residentId], a);
+    }),
+    /ぶつかったら怖い/
+  );
+});

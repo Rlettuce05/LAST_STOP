@@ -17,6 +17,7 @@ function residentLocation(a) {
 }
 
 function outingLimit(a) {
+  if (waitingForBus(a) || shift?.bus?.rider === a) return 'バスで出かけるところ。降りてから誘って。';
   const r = life.residents[a.residentId];
   if (r?.site == null) return '';
   if (shift && career.site === r.site) return '一緒のシフトが終わったら、また誘って。';
@@ -109,6 +110,7 @@ function inviteResident(a, destination = null) {
   a.path = [];
   a.attention = null;
   a.goHome = null;
+  a.commute = null;
   a.lookUntil = 0;
   if (a.routine) Object.assign(a.routine, { until: 0, pose: 'walk' });
   if (atWork) handOverDesk(a, r.site);
@@ -141,11 +143,12 @@ function groupCommand(command) {
   return true;
 }
 
-function leaveRide(a) {
+function leaveRide(a, destination = null) {
   const v = cars.find(v => v.id === a.rideId) || a;
-  for (const angle of [-Math.PI / 2, Math.PI / 2, Math.PI, 0]) {
-    const dir = (v.dir || 0) + angle,
-      x = v.x + Math.cos(dir) * 39,
+  const angles = [-Math.PI / 2, Math.PI / 2, Math.PI, 0].map(angle => (v.dir || 0) + angle);
+  if (destination) angles.unshift(ang(v, destination));
+  for (const dir of angles) {
+    const x = v.x + Math.cos(dir) * 39,
       y = v.y + Math.sin(dir) * 39;
     const q = { x, y };
     if (blocked(x, y, 12) || (!p.car && dist(p, q) < 20) || firstCover(q, q, v, footRadius)) continue;
@@ -286,6 +289,9 @@ function recallOuting(r, a) {
     通報した現場に助けが来た: 'この前、通りで人を呼んだんだ。間に合ってほっとしたよ。',
     ゲーム機で遊んだ: '時計塔のゲーム、また勝負しない？',
     ベンチで休憩した: 'またあのベンチでのんびりしたいね。',
+    バスで送ってくれた: 'この前のバスの運転手さんだ。あのあと、ちゃんと間に合ったよ。',
+    乗ったバスが衝突した: 'この前みたいにぶつかったら怖いよ。次はゆっくり走ってね。',
+    バスが途中で運休した: 'この前は途中から歩いたよ。次は最後まで乗れるといいね。',
     一緒にドライブした: 'また助手席、空けておいてよ。',
     一緒に勤務した: 'またシフトが重なるといいね。',
     渋滞の時に話を聞いてくれた: 'あのときは道の真ん中で怒鳴ってごめんね。',

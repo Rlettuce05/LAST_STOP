@@ -325,6 +325,8 @@ function phoneContent(app, { text, head, button, go, leave, openEmp }) {
       for (const m of life.inbox || []) {
         head(m.name + '　' + careerTime(m.at));
         text(m.body);
+        const place = placeByBlock.get(m.place);
+        if (place) go(place.name + ' を地図に記す', place);
       }
       break;
     case 'news':
@@ -368,6 +370,7 @@ function phoneContent(app, { text, head, button, go, leave, openEmp }) {
             ? shift.label + '　終業 ' + careerTime(shift.end)
             : '次の出勤　' + careerTime(Math.max(careerNow(), career.next, progress().nextWork || 0))
         );
+        if (shift?.bus && !shift.returning) text(busSchedule(shift));
         go('職場へ', careerSite().door);
       }
       button('応募・出退勤 [J]', leave(careerOpen));
@@ -558,8 +561,8 @@ function phoneContent(app, { text, head, button, go, leave, openEmp }) {
   }
 }
 
-function messageFrom(name, body) {
-  life.inbox = [{ name, body, at: careerNow() }, ...(life.inbox || [])].slice(0, 18);
+function messageFrom(name, body, place) {
+  life.inbox = [{ name, body, place, at: careerNow() }, ...(life.inbox || [])].slice(0, 18);
   life.unread = true;
   feed(name + ' からメッセージ [P]');
   tone('notice');
@@ -621,7 +624,7 @@ let lastWarning = '';
 function urgentDeadline() {
   const now = careerNow(),
     deadlines = [];
-  if (shift) {
+  if (shift && (!shift.bus || shift.returning)) {
     const due = shift.returning ? shift.returnDue : shift.due || shift.end;
     if (Number.isFinite(due))
       deadlines.push({

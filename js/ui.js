@@ -400,6 +400,10 @@ function careerUI() {
     (career.debt ? ' / 未払 $' + career.debt : '');
   if (s) {
     let q = s.target.inside ? careerSite().door : s.target;
+    if (s.bus && !s.returning) {
+      $('careerTaskLine').textContent = s.label + ' / ' + busInstruction(s);
+      return;
+    }
     $('careerTaskLine').textContent =
       s.label +
       (s.target.inside && scene?.b === careerSite()
@@ -544,7 +548,9 @@ function updateStreetHud() {
   $('hudToggle').setAttribute('aria-pressed', String(hudFull));
   $('soundToggle').textContent = soundEnabled ? '音あり [U]' : '消音 [U]';
   $('soundToggle').setAttribute('aria-pressed', String(soundEnabled));
-  if (shift?.rider && shift.stage === 1 && p.car === shift.vehicle && !shift.returning)
+  if (shift?.bus?.rider && p.car === shift.vehicle && !atDepot())
+    setPrompt('[T] 乗客と話す　[F] 降車');
+  else if (shift?.rider && shift.stage === 1 && p.car === shift.vehicle && !shift.returning)
     setPrompt('[T] 乗客と話す　[F] 降車');
   else if (p.seat) setPrompt(tableNeighbor() ? '[T] 相席の人と話す　[E] 立つ' : '[E] 立ち上がる');
   else if (p.car && !atDepot() && !garageFuelTarget())
@@ -609,6 +615,8 @@ function updateStreetHud() {
   if (!hudFull) {
     $('mission').querySelector('strong').textContent = mission?.name || (shift ? '勤務中' : '出勤案内');
     if (!mission) $('objective').textContent = '';
+    if (shift?.bus && !shift.returning)
+      $('careerLine').textContent = '環状線　' + shift.count + '/8停車・送迎' + shift.bus.trips + '人';
     if (cafeShift(scene))
       $('careerLine').textContent =
         '飲食店員　残り' + Math.ceil((shift.end - careerNow()) / 3) + '秒・' + shift.count + '件';

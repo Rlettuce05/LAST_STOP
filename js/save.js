@@ -174,6 +174,7 @@ function restoreSnapshot(data) {
   const cafe = interiors.get(facilities.find(b => b.type === 'cafe'));
   prepareDiner(cafe, true);
   if (shift?.id === 'cafe') suggestTable(shift, cafe);
+  if (shift?.id === 'bus' && !shift.returning && !shift.bus) busNext(shift);
   navCache = new WeakMap();
 }
 

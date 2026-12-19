@@ -371,19 +371,12 @@ function careerStart() {
     passenger: null,
     late: n > career.next + SHIFT_LATE
   };
-  if (c.id === 'bus') {
-    let x = Math.floor(b.door.x / S) * S,
-      y = Math.floor(b.door.y / S) * S;
-    shift.route = [
-      { x: x + 94, y: y + 506 },
-      { x: x + 506, y: y + 506 },
-      { x: x + 506, y: y + 94 },
-      { x: x + 94, y: y + 94 }
-    ];
-  }
+  if (c.id === 'bus') shift.route = [...busRoute.slice(1), busRoute[0]];
   if (c.kind === 'drive') {
     const pool = cars.find(v => v.depot === career.site && v.stored && !v.service);
-    let q = { x: b.door.x, y: b.door.y + 80 };
+    // Keep the bus bay clear of through traffic, even when the previous shift
+    // handed the vehicle back at the edge of the depot radius.
+    let q = { x: b.door.x, y: b.door.y + (c.id === 'bus' ? 54 : 80) };
     let prev = scene;
     scene = null;
     let spots = [
@@ -396,7 +389,9 @@ function careerStart() {
         [160, 95]
       ].map(([x, y]) => ({ x: b.door.x + x, y: b.door.y + y }))
     ];
-    q = pool || spots.find(q => !blocked(q.x, q.y, 25) && !cars.some(v => !v.dead && dist(v, q) < 52));
+    q = pool && c.id !== 'bus'
+      ? pool
+      : spots.find(q => !blocked(q.x, q.y, 25) && !cars.some(v => v !== pool && !v.dead && dist(v, q) < 52));
     scene = prev;
     if (!q) {
       shift = null;
@@ -404,6 +399,7 @@ function careerStart() {
       return false;
     }
     const v = pool || vehicle(q.x, q.y, 0, c.color);
+    if (pool && c.id === 'bus') Object.assign(v, q, { dir: 0, travelDir: 0, steer: 0, speed: 0 });
     shift.depot = { x: q.x, y: q.y };
     v.depot = career.site;
     v.stored = false;
@@ -464,6 +460,7 @@ function careerNextTask() {
     b = careerSite(),
     s = shift;
   if (c.id === 'cafe') return suggestTable(s, interiors.get(b));
+  if (s.id === 'bus') return busNext(s);
   s.rider = null;
   let pts = careerRoadPoints(b);
   let pos = scene ? scene.b.door : p;
@@ -501,14 +498,8 @@ function careerNextTask() {
         ? { ...b.door, y: b.door.y + 68 }
         : choose(pts.filter(q => dist(q, s.target) > 260 && dist(q, s.target) < 1100));
     if (!s.destination) s.destination = { ...b.door, y: b.door.y + 68 };
-    if (c.id === 'bus') {
-      s.target = s.route[s.count % s.route.length];
-      s.due = s.start + (s.count + 1) * 45;
-    }
     s.label =
-      c.id === 'bus'
-        ? '停留所 ' + ((s.count % s.route.length) + 1) + ' / 予定 ' + careerTime(s.due)
-        : c.id === 'taxi'
+      c.id === 'taxi'
         ? '乗客を迎えに行く'
         : c.id === 'medic'
         ? '患者を迎えに行く'
@@ -607,6 +598,7 @@ function careerAct() {
 function requestReturn(s) {
   if (s.returning) return;
   releasePatient(s);
+  if (s.bus) cancelBusWait(s);
   if (s.passenger) people = people.filter(a => a !== s.passenger);
   s.passenger = null;
   s.eventId = null;
@@ -640,6 +632,10 @@ function careerEnd(reason, bad = false, returned = false) {
       return;
     }
     if (returned && !atDepot()) return;
+    if (s.bus) {
+      cancelBusWait(s);
+      leaveBus(s, false);
+    }
     const damage = Math.ceil(Math.max(0, 100 - s.vehicle.hp) / 20);
     const late = returned && careerNow() > s.returnDue;
     const penalty = damage + (late ? 2 : 0) + (returned ? 0 : 4);
@@ -805,6 +801,8 @@ function tickCareerCore(dt) {
     s.end = Math.min(s.end, cafeClosingTime(careerSite()));
   }
   if (n >= s.end) {
+    // The last scheduled departure coincides with the end of the shift.
+    if (s.bus && s.due === s.end && !s.vehicle.dead) busTick(s, dt);
     if (s.vehicle) requestReturn(s);
     else careerEnd('勤務時間終了', s.count === 0);
     return;
@@ -826,7 +824,8 @@ function tickCareerCore(dt) {
     careerEnd('乗客を失った', true);
     return;
   }
-  if (s.vehicle && s.due && s.id !== 'bus' && n > s.due) {
+  if (s.bus) return busTick(s, dt);
+  if (s.vehicle && s.due && n > s.due) {
     s.delays = (s.delays || 0) + 1;
     s.due = 0;
     feed('運行期限を超過しました', true);
@@ -851,17 +850,7 @@ function tickCareerCore(dt) {
     s.stop = (s.stop || 0) + dt;
     if (s.stop > 1.25) {
       s.stop = 0;
-      if (c.id === 'bus') {
-        if (careerNow() < s.due - 10) {
-          s.stop = 0;
-          return;
-        }
-        if (careerNow() > s.due + 20) {
-          s.delays = (s.delays || 0) + 1;
-          feed('バス：予定時刻より遅延', true);
-        }
-        careerTaskDone();
-      } else if (s.stage === 0) {
+      if (s.stage === 0) {
         if (s.passenger) {
           if (c.id === 'taxi') passengerBoard(s);
           people = people.filter(a => a !== s.passenger);
@@ -1152,6 +1141,7 @@ function shiftChoices(btn) {
   const s = shift,
     c = careerDef(),
     d = life.districts[blockId(careerSite().door)];
+  if (s.bus) $('careerDescription').textContent += ' / ' + busSchedule(s);
   if (c.id === 'cafe') dinerMenu(s);
   if (c.id === 'retail') {
     $('careerDescription').textContent +=
@@ -1211,7 +1201,7 @@ function shiftChoices(btn) {
         careerNextTask();
         careerClose();
       },
-      c.kind !== 'drive' || s.stage !== 0
+      c.kind !== 'drive' || s.stage !== 0 || !!s.bus
     );
   }
 }

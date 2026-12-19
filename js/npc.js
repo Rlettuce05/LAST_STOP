@@ -227,6 +227,7 @@ function pedestrianTick(elapsed) {
     if (life.company?.leaving != null) leaveWork(elapsed);
     scene = null;
     updateRide();
+    if (shift?.bus) followBus(shift);
     walkPeople(people, elapsed, inside?.b.door);
     streetEncounters();
     if (inside) {
@@ -298,6 +299,11 @@ function walkPeople(list, elapsed, outside) {
       continue;
     }
     if (!scene && (companyStep(a, dt, outside) || reactionStep(a, dt))) continue;
+    if (!scene && a.commute && walkFromStop(a, dt)) continue;
+    if (!scene && waitingForBus(a)) {
+      busWalk(a, dt);
+      continue;
+    }
     if (!scene && (clubStep(a, dt) || showStep(a, dt))) continue;
     if (a.chat || routineStep(a, dt)) continue;
     if (a.route) {
