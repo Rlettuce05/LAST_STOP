@@ -60,6 +60,9 @@ function streetSound(type, source) {
   } else if (type === 'can') {
     playNote(1308, 680, 0.16, 0.035);
     playNote(866, 550, 0.23, 0.022, 'triangle', 0.08);
+  } else if (type === 'drum') {
+    playNote(192, 48, 0.23, 0.075, 'triangle');
+    playNote(640, 110, 0.06, 0.024);
   } else if (type === 'chime') {
     for (const [i, hz] of [659, 494, 554, 330].entries())
       playNote(hz, hz * 0.998, 1.26, 0.075, 'sine', i * 0.34);

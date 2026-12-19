@@ -97,6 +97,7 @@ function canPause(a) {
     !waitingForBus(a) &&
     !a.commute &&
     !a.showReturn &&
+    !fairRole(a) &&
     !a.detour &&
     !(a.lookUntil > time) &&
     !(a.reply?.at > time) &&

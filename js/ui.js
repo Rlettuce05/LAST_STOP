@@ -565,6 +565,7 @@ function updateStreetHud() {
       ' / ' +
       (place && life.street.discoveries.includes('seen-' + i) ? place.name : names[i % 5]);
   }
+  if (carryingSoup()) status.push('あら汁　東の長机へ ・ ' + Math.ceil(fairAt(2).bowl - time) + '秒');
   if (career.hunger <= 25) status.push('空腹　満腹 ' + Math.ceil(career.hunger) + '%');
   if (p.hp < 35) status.push('HP ' + Math.ceil(p.hp));
   if (career.debt > 0) status.push('未払い $' + career.debt + ' [L]');

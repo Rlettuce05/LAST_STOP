@@ -307,6 +307,7 @@ function voiceBoxes() {
     for (const direction of [side, -side, side * 2, -side * 2]) {
       const y = ay + direction * offset;
       if (y < height / 2 + 5 || y > Vh - height / 2 - 5) continue;
+      if (!scene && life.street.fairs && coversFair(x, y, width, height)) continue;
       if (kite) {
         const kx = Vw / 2 + (kite.x - cam.x) * zoom;
         const ky = Vh / 2 + (kite.y - cam.y) * zoom;

@@ -21,7 +21,7 @@ function worldOptions() {
       } else opts.push(a);
     }
   } else {
-    opts.push(...usedCarOptions());
+    opts.push(...usedCarOptions(), ...fairOptions());
     if (dist(p, kiteLamp) < 50 && kiteSnagged())
       opts.push({ ...kiteLamp, kind: 'kite', label: '街灯の糸巻きを拾う' });
     busStops.forEach((stop, i) => {
@@ -111,6 +111,9 @@ function handleWorldAction(a) {
     case 'foldKite':
       foldKite();
       updateUI();
+      break;
+    case 'fair':
+      useFair(a);
       break;
     case 'busStop':
       openLife('bus', a.i);

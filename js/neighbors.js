@@ -164,6 +164,7 @@ function clubActions(f, desc, add, own) {
   const c = clubs[f],
     [a, b] = c.hours;
   desc.textContent += '　' + c.base + '（' + a + '〜' + b + '時）　' + c.roots;
+  fairNotice(f, desc, add);
   const here = people.filter(n => n.club === f && clubMemberNear(n, true));
   if (!here.length) desc.textContent += '　今は誰もいない。通りで見かけたら話しかけてみよう。';
   if (!own && life.contacts[f] < 2 && introductionWait() && here.length)
@@ -196,21 +197,11 @@ function clubActions(f, desc, add, own) {
       waypoint = { x: v.x, y: v.y };
       gangClose();
     });
-  if (rank >= 2)
+  if (rank >= 2 && !fairAt(f))
     add(
-      c.cause + '　組織資金 $100',
-      () => {
-        if (emp.policyDay[f] === dayNow() || emp.gangFunds[f] < 100) return;
-        emp.gangFunds[f] -= 100;
-        emp.policyDay[f] = dayNow();
-        const i = blockId(gangHQ[f]);
-        districtImpact(i, ...c.effects);
-        life.communityDay = { i, day: dayNow(), f };
-        cityLog(gangs[f].short + '　' + c.cause, false, false);
-        for (const a of people)
-          if (a.club === f && !a.dead) remember(a.residentId, c.cause + '計画に協力した', 3);
-      },
-      emp.policyDay[f] === dayNow() || emp.gangFunds[f] < 100
+      c.cause + '　組織資金 $100' + (gathering(f) ? '　今から開催' : '　' + a + '時から開催'),
+      () => fundFair(f),
+      !mayFundFair(f)
     );
 }
 function together(event, words, line) {
@@ -259,7 +250,19 @@ function neighborChat(a, add, button) {
     if (member === a.club && life.company?.id === a.residentId && !scene && dist(p, a) < 75) {
       const funds = emp.gangFunds[member];
       button('地元の相談を聞く', () => {
-        add('「' + c.cause + 'のはどうかな。幹部なら拠点で組織資金を使えるよ。今は $' + funds + ' ある」');
+        const fair = fairAt(member),
+          site = fairSites[member];
+        if (fair) add('「' + site.near + 'で' + site.name + '。' + fairHours(fair) + '。見に行こうよ」');
+        else
+          add(
+            '「' +
+              site.near +
+              'で' +
+              site.name +
+              'をやりたいんだ。幹部なら拠点で組織資金 $100 を使えるよ。今は $' +
+              funds +
+              ' ある」'
+          );
       });
     }
   }
@@ -311,9 +314,6 @@ function drawClubLife() {
       }
     }
     if (active && dist(q, p) < 220) txt(c.base, q.x, q.y + 21, '#f8e8cc', 11, 'center', 750);
-    if (life.communityDay?.f === f && life.communityDay.day === dayNow()) {
-      txt(c.cause, q.x, q.y - 66, '#ffe39c', 13, 'center', 800);
-      for (let i = -3; i <= 3; i++) circ(q.x + i * 19, q.y - 55, 4, i % 2 ? '#e5a855' : '#ffe69e');
-    }
+    drawFair(f);
   }
 }

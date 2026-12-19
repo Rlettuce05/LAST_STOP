@@ -477,7 +477,7 @@ function drawActor(a, player = false, showName = false) {
       line(a.x + side * 6, y - 5, a.x, y, '#12383c', 6);
       line(a.x + side * 6, y - 5, a.x, y, '#7de6bd', 3);
     }
-  } else if (showName) {
+  } else if (showName && !fairRole(a)) {
     let r = life.residents[a.residentId];
     if (r) txt(r.name, a.x, a.y - 23, '#f5e8c7', 10, 'center', 700);
   }
@@ -748,7 +748,10 @@ function renderWorld() {
     const carried = scene.dining.find(t => t.phase === 'tray');
     if (carried) dinerTray(p.x + 18, p.y + 8, carried.dish);
   }
-  if (!scene) drawPaperKite();
+  if (!scene) {
+    drawFairActivity();
+    drawPaperKite();
+  }
   drawStreetVoices();
   for (let q of bullets) line(q.px, q.py, q.x, q.y, '#f6db9d', 1.8);
   if (!preferences.light)

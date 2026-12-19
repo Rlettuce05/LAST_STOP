@@ -179,6 +179,7 @@ function renderLife(tab, target, reply) {
     body.append(e);
   };
   let d = life.districts[blockId(position())];
+  if (tab === 'fair') return fairPanel(target, add, button);
   if (tab === 'bus') return busPanel(target, add, button);
   if (tab === 'street') return streetPanel(target, add, button);
   if (tab === 'select') {

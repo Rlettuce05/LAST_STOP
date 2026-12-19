@@ -169,10 +169,14 @@ function phoneScreen(app) {
     text('事件のそばで「街のニュース」を開くと、警察・救急・整備士に連絡できます。');
     head('アクション');
     text('クリックで攻撃　1〜3 で装備を切替　R で装填　Q で短く回避。移動していない時は後方へ退きます。');
-    text('赤い弧が閉じると相手が発砲します。建物や車の陰に入ると射線が切れます。駐車車両の横からの回り込みに注意。');
+    text(
+      '赤い弧が閉じると相手が発砲します。建物や車の陰に入ると射線が切れます。駐車車両の横からの回り込みに注意。'
+    );
     head('暮らし');
     text('P スマホ　M 地図　J 仕事　B 経営　L 生活・資産　H 出頭');
-    text('夜更け食堂の各卓の右側で E を押すと、相席や食事ができます。仕事中は注文を受け、厨房で料理を受け取って同じ卓へ。');
+    text(
+      '夜更け食堂の各卓の右側で E を押すと、相席や食事ができます。仕事中は注文を受け、厨房で料理を受け取って同じ卓へ。'
+    );
     text('V 表示切替　U 音声　K 保存　Esc ポーズ・戻る');
     text('Tab・矢印で選択、Enter で決定。メニュー中は時間が止まります。');
   } else phoneContent(app, { text, head, button, go, leave, openEmp });
@@ -332,6 +336,10 @@ function phoneContent(app, { text, head, button, go, leave, openEmp }) {
     case 'news':
       head(q.name + '　地域通信');
       text(districts[i % 5].special + '　需要指数 ' + demandIndex(i, dayNow()));
+      for (const [f, site] of fairSites.entries()) {
+        const fair = fairAt(f);
+        if (fair) go(site.name + '　' + fairHours(fair), site);
+      }
       for (const e of cityEvents) {
         const remaining = e.stage === 'transport' ? '' : '　残り' + Math.ceil(e.remaining) + '秒';
         go(quarterAt(e.block).name + ' ・ ' + e.name + remaining, eventPosition(e));
@@ -565,6 +573,11 @@ function radioStory() {
     i = blockId(position()),
     station = life.street.station;
   const jam = cars.find(v => v.traffic && v.stopped > 3);
+  const fair = life.street.fairs?.find(o => o && careerNow() >= o.opens && careerNow() < o.closes);
+  if (fair && phase % 3 === 0) {
+    const site = fairSites[fair.f];
+    return site.near + 'で' + site.name + 'を開催中。' + fairHours(fair) + '。';
+  }
   const topics = [
     eventLog[0]?.s || '旧客船の時計塔、今夜も時を刻みます。',
     jam ? quarterAt(blockId(jam)).name + ' で渋滞。ゆっくりどうぞ。' : '幹線道路は順調に流れています。',

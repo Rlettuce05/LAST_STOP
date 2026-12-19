@@ -323,7 +323,7 @@ function walkPeople(list, elapsed, outside) {
       busWalk(a, dt);
       continue;
     }
-    if (!scene && (clubStep(a, dt) || showStep(a, dt))) continue;
+    if (!scene && (fairStep(a, dt) || clubStep(a, dt) || showStep(a, dt))) continue;
     if (a.chat || routineStep(a, dt)) continue;
     if (a.route) {
       let q = a.route[a.idx];

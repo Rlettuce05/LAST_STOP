@@ -944,6 +944,298 @@ test('案内役は横断の直前で車を待ち、店内の座標に釣られ�
   );
 });
 
+// Start from a qualifying record. Apply funds through the real HQ menu, leave the
+// clock and walking simulation running while staff and guests make their way over.
+async function openFair(page, f, hour = [17, 21, 6][f]) {
+  await page.evaluate(
+    ({ f, hour }) => {
+      init(42);
+      play();
+      time = (1440 + hour * 60 - 1060) / 3;
+      Object.assign(p, gangHQ[f]);
+      for (let i = 0; i < 400; i++) update(0.04);
+      life.contacts[f] = 2;
+      if (!gangJoin(f)) throw Error('join');
+      const record = gangRecord(f);
+      record.days = [0, 1, 2, 3, 4];
+      record.types = { courier: 3, patrol: 2 };
+      gangXP[f] = 180;
+      reputation[f] = 55;
+      emp.gangFunds[f] = 160;
+      gangOpen(f);
+      [...$('gangButtons').children].find(b => b.textContent.includes(clubs[f].cause)).click();
+      gangClose();
+      updateUI();
+      render();
+    },
+    { f, hour }
+  );
+}
+
+test('地域活動の開場時刻、資金、日またぎ、ニュース、旧版の支出記録を復元する', async t => {
+  const page = await street(t);
+  await openFair(page, 1, 16);
+  const state = await page.evaluate(() => {
+    const before = fairAt(1);
+    const funded = before.opens === 1440 + 19 * 60 && emp.gangFunds[1] === 60;
+    emp.gangFunds[1] = 600;
+    fundFair(1);
+    const unique = fairAt(1) === before && emp.gangFunds[1] === 600;
+    const q = fairSites[1];
+    p.x = q.x;
+    p.y = q.y + 31;
+    const prep = !fairOptions().length && !before.visits.length;
+    openPhone('news');
+    [...$('apps').querySelectorAll('button')]
+      .find(b => b.textContent.includes('丘の夜市') && b.textContent.includes('19:00'))
+      .click();
+    const guided = dist(waypoint, q) === 0 && mode === 'play';
+    if (!saveGame() || !loadGame()) throw Error('pending');
+    advancePassive(63);
+    const fair = fairAt(1),
+      open = fairOptions().length === 1 && guestsAt(fair).length === 3;
+    advancePassive(92);
+    const midnight = dayNow() === 2 && !mayFundFair(1) && fairAt(1)?.opens === before.opens;
+    advancePassive(27);
+    const closed = !fairAt(1) && !fairOptions().length;
+    delete life.street.fairs;
+    life.communityDay = { f: 1, day: dayNow(), i: 2 };
+    const cost = emp.gangFunds[1],
+      trade = life.districts[2].trade;
+    restoreSnapshot(parseSnapshot(snapshotWorld()));
+    const restored =
+      fairAt(1)?.closes === 3 * 1440 && emp.gangFunds[1] === cost && life.districts[2].trade === trade;
+    return [funded, unique, prep, guided, open, midnight, closed, restored];
+  });
+  assert.deepEqual(state, Array(8).fill(true));
+});
+
+test('地域活動は幹部以上が現地で支出し、ほかの組織方針と支出日を共有する', async t => {
+  const page = await street(t);
+  assert.deepEqual(
+    await page.evaluate(() => {
+      init(42);
+      play();
+      Object.assign(p, gangHQ[0]);
+      life.contacts[0] = 2;
+      gangJoin(0);
+      const r = gangRecord(0);
+      gangXP[0] = 360;
+      reputation[0] = 65;
+      emp.gangFunds[0] = 350;
+      fundFair(0);
+      const noRank = !fairAt(0);
+      r.days = Array.from({ length: 8 }, (_, i) => i);
+      r.types = { courier: 4, patrol: 2, war: 2 };
+      p.x += 120;
+      fundFair(0);
+      const far = !fairAt(0);
+      Object.assign(p, gangHQ[0]);
+      emp.gangFunds[0] = 99;
+      fundFair(0);
+      const poor = !fairAt(0) && emp.gangFunds[0] === 99;
+      emp.gangFunds[0] = 350;
+      gangOpen(0);
+      [...$('gangButtons').children].find(b => b.textContent.includes('安定を優先')).click();
+      const blocked = [...$('gangButtons').children].find(b =>
+        b.textContent.includes(clubs[0].cause)
+      ).disabled;
+      gangClose();
+      fundFair(0);
+      return [noRank, far, poor, blocked, !fairAt(0), emp.gangFunds[0]];
+    }),
+    [true, true, true, true, true, 170]
+  );
+});
+
+test('音楽室でドラムの応答を一拍ずつ返す。救護中や避難中の人は演奏せず、記憶は重複しない', async t => {
+  const page = await street(t);
+  await openFair(page, 0);
+  await page.evaluate(() => {
+    for (let i = 0; i < 400; i++) update(0.04);
+    const site = fairSites[0];
+    p.x = site.x;
+    p.y = site.y + 32;
+    const a = contactActor('street-1'),
+      b = contactActor('street-2');
+    noticeStreet(a, 'watch', site, 6, 'あっ');
+    b.panic = 4;
+    updateUI();
+    render();
+  });
+  await page.keyboard.press('e');
+  const one = await page.evaluate(() => {
+    for (let i = 0; i < 32; i++) {
+      time += 0.04;
+      fairTick();
+    }
+    const fair = fairAt(0);
+    const first = fair.shared.slice();
+    const a = contactActor('street-1'),
+      b = contactActor('street-2');
+    a.attention = null;
+    b.panic = 0;
+    for (let j = 0; j < 2; j++) {
+      interact();
+      for (let i = 0; i < 16; i++) update(0.04);
+      restoreSnapshot(parseSnapshot(snapshotWorld()));
+      for (let i = 0; i < 18; i++) update(0.04);
+    }
+    const active = fairAt(0);
+    const memories = active.shared.map(
+      id => life.residents[id].memories.filter(m => m.text === fairSites[0].memory).length
+    );
+    return [first, active.shared, memories, gangXP[0], emp.gangFunds[0]];
+  });
+  assert.deepEqual(one, [['street-0'], ['street-0', 'street-1', 'street-2'], [1, 1, 1], 180, 60]);
+});
+
+test('夜市で提灯を選び、保存後も同じ灯りと会話を保つ。各画面の吹き出しが提灯を覆わない', async t => {
+  const { page, tick } = await touchStreet(t);
+  await openFair(page, 1);
+  await page.evaluate(() => {
+    const site = fairSites[1];
+    p.x = site.x;
+    p.y = site.y + 32;
+  });
+  await tick(415);
+  await page.locator('#touch [data-key="e"]').tap();
+  await page.getByRole('button', { name: '港の魚の提灯を飾る' }).tap();
+  await tick(6);
+  for (const [width, height] of [
+    [375, 667],
+    [844, 390],
+    [1280, 720]
+  ]) {
+    await page.setViewportSize({ width, height });
+    assert.deepEqual(
+      await page.evaluate(() => {
+        resize();
+        render();
+        const boxes = voiceBoxes(),
+          fair = fairAt(1);
+        return [
+          fair.pattern,
+          fair.lanterns.length,
+          fair.shared.length,
+          boxes.some(q => q.a.speech.text.includes('魚が空')),
+          boxes.some(q => coversFair(q.x, q.y, q.width, q.height))
+        ];
+      }),
+      [1, 3, 3, true, false]
+    );
+  }
+  assert.deepEqual(
+    await page.evaluate(() => {
+      const seed = rngState;
+      render();
+      render();
+      const stable = rngState === seed;
+      if (!saveGame() || !loadGame()) throw Error('market');
+      const fair = fairAt(1),
+        r = life.residents[fair.shared[0]];
+      return [stable, fair.pattern, fair.lanterns.length, recallOuting(r, contactActor(fair.shared[0]))];
+    }),
+    [true, 1, 3, 'あの夜市の灯り、風に揺れてきれいだったね。']
+  );
+});
+
+test('共同食堂の配膳は目の前の客に限る。運搬中の保存、二重配膳、食事と時間切れを確認する', async t => {
+  const page = await street(t);
+  await openFair(page, 2);
+  await page.evaluate(() => {
+    for (let j = 0; j < 400; j++) update(0.04);
+    const site = fairSites[2];
+    p.x = site.x;
+    p.y = site.y + 32;
+    career.hunger = 40;
+  });
+  await page.keyboard.press('e');
+  await page.getByRole('button', { name: /自分も一杯/ }).click();
+  assert.equal(await page.evaluate(() => career.hunger), 58);
+  await page.keyboard.press('e');
+  assert.ok(await page.getByRole('button', { name: 'ごちそうさま' }).isDisabled());
+  await page.getByRole('button', { name: 'あら汁を運ぶ' }).click();
+  assert.deepEqual(
+    await page.evaluate(() => {
+      const bowl = fairAt(2).bowl;
+      if (!saveGame() || !loadGame()) throw Error('save soup');
+      const fair = fairAt(2);
+      const action = { kind: 'fair', f: 2, slot: 1 };
+      performAction(action);
+      const distant = !fair.fed && fair.bowl === bowl;
+      keys.add('d');
+      for (let i = 0; i < 9; i++) update(0.04);
+      keys.clear();
+      const guest = contactActor('street-57');
+      const both = availableActions().filter(a => a.slot).length;
+      guest.panic = 4;
+      performAction(action);
+      const unsafe = !fair.fed && carryingSoup();
+      guest.panic = 0;
+      return [distant, both, unsafe, carryingSoup()];
+    }),
+    [true, 2, true, true]
+  );
+  await page.keyboard.press('e');
+  await page.getByRole('button', { name: /岸 マリ にあら汁/ }).click();
+  assert.deepEqual(
+    await page.evaluate(() => {
+      const fair = fairAt(2),
+        guest = life.residents['street-57'];
+      performAction({ kind: 'fair', f: 2, slot: 1 });
+      return [fair.fed, fair.shared, carryingSoup(), guest.memories[0].text, guest.met > 0, emp.gangFunds[2]];
+    }),
+    [[1], ['street-57'], false, '共同食堂であら汁を運んでくれた', true, 60]
+  );
+  await page.evaluate(() => (p.x = fairSites[2].x));
+  await page.keyboard.press('e');
+  await page.getByRole('button', { name: 'あら汁を運ぶ' }).click();
+  await page.evaluate(() => advancePassive(21));
+  assert.deepEqual(await page.evaluate(() => [carryingSoup(), fairAt(2).fed]), [false, [1]]);
+});
+
+test('共同食堂で配膳を任せると住民が席から鍋へ歩き、椀を持って戻る。再開後も同じ人物が残る', async t => {
+  const page = await street(t);
+  await openFair(page, 2);
+  const result = await page.evaluate(() => {
+    const journeys = [],
+      seen = new Set();
+    const old = people.filter(a => a.residentId).map(a => a.residentId);
+    for (let i = 0; i < 870; i++) {
+      update(0.1);
+      const fair = fairAt(2),
+        trip = fair.collect;
+      if (trip?.full && !seen.has(trip.id)) {
+        const a = contactActor(trip.id);
+        if (dist(a, fairSites[2]) > 30) throw Error('pot');
+        if (!saveGame() || !loadGame()) throw Error('meal');
+        const same = contactActor(trip.id).id === a.id && fairAt(2).collect?.full;
+        journeys.push([trip.slot, same]);
+        seen.add(trip.id);
+      }
+    }
+    const fair = fairAt(2);
+    const back = guestsAt(fair).length;
+    const presentOnce = [...seen].every(
+      id => old.includes(id) && people.filter(a => a.residentId === id).length === 1
+    );
+    advancePassive(38);
+    return [journeys, fair.fed, fair.shared, back, presentOnce, !!fairAt(2)];
+  });
+  assert.deepEqual(result, [
+    [
+      [1, true],
+      [2, true]
+    ],
+    [1, 2],
+    [],
+    3,
+    true,
+    false
+  ]);
+});
+
 test('3組織の活動時間と集合場所、紹介条件、昇進後の車と地元への投資が連動する', async t => {
   const page = await street(t);
   assert.deepEqual(

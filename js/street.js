@@ -74,6 +74,7 @@ function initStreet(restoring = false) {
     }
   }
   initWalkers();
+  restoreFairs();
   // Rebuild physical sites for projects already funded in older saves.
   life.projects ??= [];
   life.offers ??= [];
@@ -200,6 +201,7 @@ function pushBasket(o, actor, power) {
   }
 }
 function streetTick(dt) {
+  fairTick();
   const st = life.street;
   if (p.car?.usedFrom != null) spotLocalCar(p.car);
   const mark = Math.floor(careerNow() / 60);
@@ -217,7 +219,8 @@ function streetTick(dt) {
       if (!a.panic && time - a.reply.at < 2) talkBubble(a, a.reply.text);
       a.reply = null;
     }
-    if (!a.routine || !availableWitness(a) || scene || dist(a, p) > 68 || a.greetAt > time) continue;
+    if (!a.routine || !availableWitness(a) || scene || dist(a, p) > 68 || a.greetAt > time || fairRole(a))
+      continue;
     const r = life.residents[a.residentId];
     if (r.met && !(a.speech?.until > time)) {
       talkBubble(
