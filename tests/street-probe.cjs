@@ -77,6 +77,40 @@ function sample() {
   };
 }
 
+async function sampleBoarding(page) {
+  const turns = await page.evaluate(() =>
+    [42, 5, 123, 119, 777].map(seed => {
+      init(seed);
+      play();
+      const own = nearCar();
+      let previous = own,
+        changes = 0,
+        other = 0;
+      for (let i = 0; i < 1500; i++) {
+        update(0.04);
+        const current = nearCar();
+        if (current !== previous) changes++;
+        if (current !== own) other++;
+        previous = current;
+      }
+      return { seed, changes, otherSeconds: other / 25 };
+    })
+  );
+  await page.evaluate(() => {
+    init(42);
+    play();
+    for (let i = 0; i < 25; i++) update(0.04);
+    updateUI();
+    render();
+  });
+  // Click by screen coordinates. Locator.click() would wait for an older
+  // non-interactive prompt to become clickable instead of detecting the attack.
+  const box = await page.locator('#prompt').boundingBox();
+  if (box) await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  const click = await page.evaluate(() => ({ own: !!p.car?.owned, attacked: p.cool > 0 }));
+  return { turns, click: box ? click : null };
+}
+
 (async () => {
   const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL });
   try {
@@ -87,8 +121,10 @@ function sample() {
       window.requestAnimationFrame = () => 0;
     });
     await page.goto(pathToFileURL(resolve(process.argv[2] || '.', 'last_stop_city.html')).href);
-    console.log(JSON.stringify(await page.evaluate(sample)));
+    const report = await page.evaluate(sample);
     if (process.argv[3]) await page.screenshot({ path: process.argv[3] });
+    report.boarding = await sampleBoarding(page);
+    console.log(JSON.stringify(report));
     if (errors.length) throw Error(errors.join('\n'));
   } finally {
     await browser.close();
