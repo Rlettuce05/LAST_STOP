@@ -2,7 +2,24 @@
 
 // This file is only injected into exported playtest copies. Information never leaves this device.
 (() => {
-  const observations = { revision: 'BUILD_ID', areas: [], places: [], actions: {}, totalSeconds: 0 };
+  // A random token travels only via the link to the other game. Starting at the
+  // index always makes a fresh pair, even on a computer shared by participants.
+  const version = 'BUILD_VARIANT';
+  const prior = /^#pair-([0-9a-f]{16})-([AB])$/.exec(location.hash);
+  const second = prior && prior[2] !== version;
+  const pair = second
+    ? prior[1]
+    : Array.from(crypto.getRandomValues(new Uint8Array(8)), n => n.toString(16).padStart(2, '0')).join('');
+  const observations = {
+    revision: 'BUILD_ID',
+    pair,
+    version,
+    round: second ? 2 : 1,
+    areas: [],
+    places: [],
+    actions: {},
+    totalSeconds: 0
+  };
   const questions = [
     '一番面白かった行動は何ですか。',
     '退屈だったのはいつですか。',
@@ -38,15 +55,33 @@
     discoveries = 0;
   const finishButton = document.createElement('button');
   finishButton.type = 'button';
-  finishButton.textContent = '終了して感想を書く';
-  finishButton.style.cssText =
-    'position:fixed;bottom:5px;left:50%;transform:translateX(-50%);font:11px system-ui;padding:4px 7px;z-index:19;background:#172830;color:#fff1ce;border:1px solid #688';
+  const caption = document.createElement('span');
+  caption.textContent = '感想を書く';
+  finishButton.append('終了して', caption);
+  finishButton.id = 'finishStudy';
+  const layout = document.createElement('style');
+  layout.textContent = `
+    #finishStudy {
+      position: fixed; bottom: 5px; left: 50%; transform: translateX(-50%); z-index: 19;
+      font: 11px system-ui; padding: 4px 7px; background: #172830; color: #fff1ce; border: 1px solid #688;
+    }
+    #finishStudy span { white-space: nowrap; }
+    @media (pointer: coarse) and (max-width: 409px) {
+      #finishStudy { left: calc(50% + 24px); width: min(100px, 100vw - 266px); padding: 5px 1px; font-size: 10px; }
+    }
+    @media (pointer: coarse) and (max-height: 480px) {
+      #finishStudy { bottom: 100px; left: 68px; }
+      body:has(#stick) #finishStudy { bottom: 184px; }
+    }
+  `;
+  document.head.append(layout);
   finishButton.hidden = true;
   finishButton.onclick = finish;
   document.body.append(finishButton);
   const action = key => {
     observations.actions[key] = (observations.actions[key] || 0) + 1;
   };
+  const joined = new WeakSet();
   function sample() {
     const now = performance.now(),
       dt = now - previous;
@@ -66,6 +101,15 @@
     lastApp = app;
     if (life.company && !following) action('outings');
     following = !!life.company;
+    if (life.company?.mode === 'guide') observations.actions['guided-walk'] = 1;
+    for (const a of people) {
+      if (!a.chat?.lead || !a.chat.joined || joined.has(a.chat)) continue;
+      joined.add(a.chat);
+      action('street-chat');
+    }
+    // Only a player-held, untangled kite counts. The ambient kite is visible on every visit.
+    if (p.kite && !p.kite.snagged) observations.actions['kite-flight'] = 1;
+    if (life.street?.kite?.signal != null) observations.actions['wheel-lights'] = 1;
     const found = life.street?.discoveries || [];
     for (const id of found.slice(discoveries)) action(id.startsWith('seen-') ? 'landmark' : 'object');
     discoveries = found.length;
@@ -96,6 +140,7 @@
     if (car !== p.car) {
       car = p.car;
       if (car) action('ride');
+      if (car?.trial) action('test-drive');
     }
     if (p.seat !== seat) {
       seat = p.seat;
@@ -115,7 +160,7 @@
     finished = true;
     clearInterval(timer);
     finishButton.remove();
-    observations.totalSeconds = Math.round(elapsed / 1000);
+    observations.totalSeconds = Math.floor(elapsed / 1000);
     observations.discoveries = life.street?.discoveries || [];
     observations.conversations = observations.actions.social || 0;
     observations.contacts = Object.values(life.residents).filter(r => r.contact).length;
@@ -123,8 +168,11 @@
     observations.jobs = stats.jobs;
     observations.shifts = career.shifts;
     mode = 'study';
-    keys.clear();
-    mouse.down = false;
+    if (typeof clearControls === 'function') clearControls();
+    else {
+      keys.clear();
+      mouse.down = false;
+    }
     if (typeof audio !== 'undefined' && audio?.suspend) audio.suspend().catch(() => {});
     const dialog = document.createElement('dialog');
     dialog.id = 'experience';
@@ -133,7 +181,7 @@
       'position:fixed;background:#14282d;color:#fff3db;width:min(660px,96vw);padding:26px;max-height:95vh;overflow:auto;line-height:1.7;border:1px solid #687771;user-select:text;touch-action:pan-y';
     const style = document.createElement('style');
     style.textContent =
-      '#experience::backdrop{background:#0b181eeb}#experience label{display:block;margin:18px 0}#experience textarea,#experience select{display:block;margin-top:6px;background:#f7ebcd;color:#10272e;border:0;border-radius:6px;padding:7px;width:100%;font:16px/1.4 system-ui}#experience a{color:#fff3db;margin-left:14px}';
+      '#experience::backdrop{background:#0b181eeb}#experience label{display:block;margin:18px 0}#experience textarea,#experience select{display:block;margin-top:6px;background:#f7ebcd;color:#10272e;border:0;border-radius:6px;padding:7px;width:100%;font:16px/1.4 system-ui}#experience a{display:inline-flex;align-items:center;min-height:44px;margin:6px 12px 0 0;padding:0 8px;color:#fff3db}#experience a[href*=pair-]{background:#24515b;border-radius:6px}';
     dialog.append(style);
     const heading = document.createElement('h2');
     heading.textContent = '遊んだ感想を教えてください';
@@ -165,14 +213,26 @@
       };
       const a = document.createElement('a');
       a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
-      a.download = 'harbor-' + observations.revision.slice(0, 7) + '.json';
+      const build = observations.revision.replace(/^worktree-/, '').slice(0, 7);
+      a.download = ['harbor', pair, observations.round, version, build].join('-') + '.json';
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 5000);
     };
     const back = document.createElement('a');
     back.href = '../index.html';
     back.textContent = '選択画面に戻る';
-    dialog.append(download, back);
+    dialog.append(download);
+    if (!second) {
+      const other = version === 'A' ? 'B' : 'A';
+      const next = document.createElement('a');
+      next.href = '../' + other + '/last_stop_city.html#pair-' + pair + '-' + version;
+      next.textContent = '続けて ' + other + ' を遊ぶ';
+      const hint = document.createElement('p');
+      hint.textContent =
+        '続けて遊ぶと、共通の番号で2回分を照合できます。回答を残す場合は、移動前に各回で保存してください。';
+      dialog.append(hint, next);
+    }
+    dialog.append(back);
     dialog.addEventListener('cancel', e => e.preventDefault());
     document.body.append(dialog);
     dialog.showModal();
