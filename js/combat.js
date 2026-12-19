@@ -41,10 +41,11 @@ function fire(a, dir, owner, damage = 28, spread = 0) {
     x = a.x + Math.cos(a2) * 17,
     y = a.y + Math.sin(a2) * 17;
   bullets.push({
-    x,
-    y,
-    px: x,
-    py: y,
+    x: a.x,
+    y: a.y,
+    px: a.x,
+    py: a.y,
+    muzzle: 17 / 870,
     vx: Math.cos(a2) * 870,
     vy: Math.sin(a2) * 870,
     life: 0.65,
@@ -52,6 +53,18 @@ function fire(a, dir, owner, damage = 28, spread = 0) {
     damage
   });
   spark(x, y, '#f5d28a', 4);
+}
+
+function hitLocalActor(b) {
+  if (b.owner === 'p') {
+    const a = worldPeople().find(a => !a.dead && !a.onBoard && dist(a, b) < a.r + 2);
+    if (!a) return false;
+    hurt(a, b.damage, true);
+  } else {
+    if (dist(p, b) >= (p.car ? 23 : p.r)) return false;
+    hurt(p, b.damage);
+  }
+  return true;
 }
 
 function shotSpread() {
@@ -70,10 +83,10 @@ function clearShot(target, list) {
     const x = a.x - p.x,
       y = a.y - p.y;
     const along = x * dx + y * dy;
-    if (along + radius < 17 || along - radius > limit) return false;
+    if (along + radius < 0 || along - radius > limit) return false;
     return Math.abs(x * dy - y * dx) <= radius + Math.max(0, along) * spread;
   }
-  if (!scene && cars.some(v => inPath(v, 21, length))) return false;
+  if (firstCover(p, target, null, 1 + length * spread)) return false;
   return !list.some(a => inPath(a, a.r + 2, p.weapon === 3 ? 585 : length) && los(p, a));
 }
 
@@ -93,7 +106,7 @@ function assistAttack(first = false) {
         (!life.company || a.residentId !== life.company.id) &&
         dist(p, a) < (p.weapon === 1 ? 45 : 240) &&
         los(p, a) &&
-        (p.weapon === 1 || clearShot(a, list))
+        (p.weapon === 1 ? !firstCover(p, a) : clearShot(a, list))
     )
   );
   if (!target) {
@@ -116,7 +129,12 @@ function attack(target = null) {
       target ||
       nearest(
         worldPeople().filter(
-          a => !a.dead && !a.onBoard && Math.abs(wrap(ang(p, a) - p.dir)) < 1.15 && los(p, a)
+          a =>
+            !a.dead &&
+            !a.onBoard &&
+            Math.abs(wrap(ang(p, a) - p.dir)) < 1.15 &&
+            los(p, a) &&
+            !firstCover(p, a)
         ),
         45
       );
@@ -178,9 +196,7 @@ function stepEvade(dt) {
     length = 315 * step;
   const x = p.x,
     y = p.y;
-  const parts = Math.ceil(length / 6);
-  for (let i = 0; i < parts; i++)
-    move(p, (Math.cos(dash.dir) * length) / parts, (Math.sin(dash.dir) * length) / parts);
+  moveOnFoot(Math.cos(dash.dir) * length, Math.sin(dash.dir) * length);
   const advance = Math.hypot(p.x - x, p.y - y);
   p.moving = advance > 0;
   p.running = true;

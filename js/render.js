@@ -290,6 +290,19 @@ function drawCar(v) {
       900
     );
   }
+  if (v.impact && time - v.impact.at < 0.2) {
+    const { x, y, at } = v.impact;
+    const t = clamp((time - at) / 0.2, 0, 1);
+    circ(x, y, 5 * (1 - t), '#fff2b2');
+    if (!preferences.light) {
+      for (const angle of [-0.8, 0, 0.8]) {
+        const a = Math.atan2(y, x) + angle;
+        const dx = Math.cos(a),
+          dy = Math.sin(a);
+        line(x + 16 * t * dx, y + 16 * t * dy, x + (10 + 9 * t) * dx, y + (10 + 9 * t) * dy, '#ffcd74', 2);
+      }
+    }
+  }
   if (v === p.car) {
     outline(-27, -14, 54, 28, '#e7d7a0', 1.5);
   }
@@ -357,11 +370,20 @@ function drawActor(a, player = false, showName = false) {
       g.stroke();
     }
   } else if (a.alertUntil > time) {
-    g.strokeStyle = a.sight ? '#ff8778' : '#f6d589';
-    g.lineWidth = 2.5;
+    const gap = a.sight ? clamp(a.cool / aimDelay, 0, 1) : 1;
+    g.lineWidth = 3;
+    g.strokeStyle = a.sight ? '#592f32' : '#f6d589';
     g.beginPath();
-    g.arc(0, 0, 17, -0.75, 0.75);
+    g.arc(0, 0, 18, -1.2, 1.2);
     g.stroke();
+    if (a.sight) {
+      g.strokeStyle = '#ff7966';
+      for (const side of [-1, 1]) {
+        g.beginPath();
+        g.arc(0, 0, 18, 1.2 * side, gap * side, side > 0);
+        g.stroke();
+      }
+    }
   }
   if (!player && time - a.struckAt < 0.16) outline(-12, -12, 24, 24, '#fff3cd', 2);
   if (player) {
@@ -377,7 +399,11 @@ function drawActor(a, player = false, showName = false) {
     const height = a.role === 'cop' ? 100 : a.cityKind === 'fighter' ? 85 : a.cityKind === 'patrol' ? 75 : 65;
     rect(a.x - 14, a.y - 23, 28, 3, '#182f36');
     rect(a.x - 14, a.y - 23, 28 * clamp(a.hp / height, 0, 1), 3, a.sight ? '#ff897a' : '#f6d589');
-    txt(a.sight ? '警戒' : '追跡', a.x, a.y - 27, '#fff0be', 10, 'center', 800);
+    const label = a.sight ? (a.cool <= aimDelay ? '照準' : '警戒') : a.flank ? '回り込み' : '追跡';
+    const size = Math.max(11, 11 / zoom);
+    const width = label.length * size + 8;
+    rect(a.x - width / 2, a.y - 25 - size - 4, width, size + 4, '#11262ce6');
+    txt(label, a.x, a.y - 28, a.sight ? '#ffb79c' : '#ffe3a6', size, 'center', 800);
   }
   if (!player && a.panic > 0 && !a.cityKind && a.role !== 'cop')
     txt('!', a.x, a.y - 18, '#f3df9a', 13, 'center', 900);
@@ -615,8 +641,7 @@ function renderWorld() {
           'center',
           800
         );
-      if (hudFull && renewalPlan(i))
-        txt('復興工事中', block.x + 220, block.y + 39, '#f4d579', 11, 'center');
+      if (hudFull && renewalPlan(i)) txt('復興工事中', block.x + 220, block.y + 39, '#f4d579', 11, 'center');
     }
     for (let b of facilities)
       marker(

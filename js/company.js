@@ -147,7 +147,8 @@ function leaveRide(a) {
     const dir = (v.dir || 0) + angle,
       x = v.x + Math.cos(dir) * 39,
       y = v.y + Math.sin(dir) * 39;
-    if (blocked(x, y, 12) || (!p.car && dist(p, { x, y }) < 20)) continue;
+    const q = { x, y };
+    if (blocked(x, y, 12) || (!p.car && dist(p, q) < 20) || firstCover(q, q, v, footRadius)) continue;
     a.x = x;
     a.y = y;
     break;

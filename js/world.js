@@ -182,6 +182,7 @@ function blockRoute(b) {
 }
 
 function initWorld() {
+  routeCache = null;
   entitySerial = 0;
   roadClock = 0;
   uiTimer = 0;
@@ -755,7 +756,7 @@ function updateWorld(dt) {
       const oldX = p.x,
         oldY = p.y,
         step = p.step;
-      move(p, (dx / d) * s * dt, (dy / d) * s * dt);
+      moveOnFoot((dx / d) * s * dt, (dy / d) * s * dt);
       p.step += Math.hypot(p.x - oldX, p.y - oldY);
       p.moving = p.step > step;
       const stride = p.running ? 39 : 33;
@@ -770,48 +771,7 @@ function updateWorld(dt) {
     } else if (!p.evade && keys.has('fire') && !assistAttack()) stopAttack();
   }
   let list = worldPeople();
-  for (let b of bullets) {
-    b.life -= dt;
-    if (b.life <= 0) continue;
-    b.px = b.x;
-    b.py = b.y;
-    let n = Math.max(1, Math.ceil((Math.hypot(b.vx, b.vy) * dt) / 7));
-    for (let i = 0; i < n; i++) {
-      b.x += (b.vx * dt) / n;
-      b.y += (b.vy * dt) / n;
-      if (blocked(b.x, b.y, 1)) {
-        b.life = 0;
-        spark(b.x, b.y, '#c5c4b2', 3);
-        break;
-      }
-      if (b.owner === 'p') {
-        let a = list.find(a => !a.dead && !a.onBoard && dist(a, b) < a.r + 2);
-        if (a) {
-          hurt(a, b.damage, true);
-          b.life = 0;
-          break;
-        }
-        if (!scene) {
-          let v = cars.find(v => !v.dead && dist(v, b) < 21);
-          if (v) {
-            v.hp -= b.damage * 0.4;
-            if (v.hp <= 0) {
-              v.dead = true;
-              v.speed = 0;
-              v.driver = null;
-              spark(v.x, v.y, '#e5a16a', 20);
-            }
-            b.life = 0;
-            break;
-          }
-        }
-      } else if (dist(p, b) < (p.car ? 23 : p.r)) {
-        hurt(p, b.damage);
-        b.life = 0;
-        break;
-      }
-    }
-  }
+  for (const b of bullets) advanceShot(b, dt, hitLocalActor);
   bullets = bullets.filter(b => b.life > 0);
   for (let f of fx) {
     f.life -= dt;

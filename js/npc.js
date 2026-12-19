@@ -255,17 +255,10 @@ function walkPeople(list, elapsed, outside) {
         a.state = 'leave';
         continue;
       }
-      let d = dist(a, p);
-      a.alertUntil = time + 0.32;
-      a.sight = d <= 165 && los(a, p);
-      if (!a.sight) steer(a, p, 140 + 10 * wanted, dt, true);
-      else {
-        a.dir = ang(a, p);
-        if (a.cool < 0) {
-          a.cool = rand(0.8, 1.4);
-          fire(a, a.dir, 'cop', 12 + wanted, 0.12);
-          tone('shot');
-        }
+      if (lineUpAttack(a, p, 165, 140 + 10 * wanted, dt)) {
+        a.cool = rand(0.8, 1.4);
+        fire(a, a.dir, 'cop', 12 + wanted, 0.12);
+        tone('shot');
       }
       continue;
     }

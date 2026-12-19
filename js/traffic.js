@@ -183,14 +183,20 @@ function advanceTraffic(v, dt) {
       // traffic tick, keeping the same braking distance for oncoming cars.
       const reverse = junctions[l.to].exits.find(i => lanes[i].to === l.from);
       const point = lanePoint(lanes[reverse], left);
-      // Reserve braking distance for oncoming traffic, not for the broken-down car in our lane.
+      // On the opposite lane the merge point is at distance "left" from its start.
+      // Once a car is past that point, only its tail needs to clear the turn.
       if (
         obstacle &&
         (!obstacle.traffic || obstacle.dead) &&
         left > 65 &&
-        !cars.some(
-          o => o !== v && dist(o, point) < (o.traffic && o.edge === reverse ? 175 : o.traffic ? 45 : 39)
-        )
+        !cars.some(o => {
+          if (o === v) return false;
+          const gap = dist(o, point);
+          if (!o.traffic) return gap < 39;
+          if (o.edge !== reverse) return gap < 45;
+          const passed = !o.turn && o.along > left;
+          return gap < (passed ? 55 : 175);
+        })
       ) {
         beginTurn(v, reverse, left);
         v.destination = null;
@@ -309,22 +315,32 @@ function enterExit() {
   if (mode !== 'play' || scene) return;
   if (p.car) {
     let v = p.car;
-    for (let s of [1, -1]) {
-      let x = v.x + Math.cos(v.dir + Math.PI / 2) * 36 * s,
-        y = v.y + Math.sin(v.dir + Math.PI / 2) * 36 * s;
-      if (!blocked(x, y, 12)) {
-        p.x = x;
-        p.y = y;
-        p.car = null;
-        clearControls();
-        v.driver = null;
-        v.traffic = false;
-        v.speed = 0;
-        updateRide();
-        updateStreetHud();
-        return;
+    const c = Math.cos(v.dir),
+      sn = Math.sin(v.dir);
+    // Step away from the same end of the car where we got in when there is room.
+    const preferred = p.boardSide || 1;
+    const ends = p.boardEnd ? [p.boardEnd, 0, -p.boardEnd] : [0, 35, -35];
+    for (const side of [preferred, -preferred])
+      for (const end of ends) {
+        const offset = end ? 28 : 36;
+        const x = v.x + end * c - side * offset * sn,
+          y = v.y + end * sn + side * offset * c;
+        const q = { x, y };
+        if (!blocked(x, y, p.r) && !firstCover(q, q, v, footRadius)) {
+          p.boardSide = 0;
+          p.boardEnd = 0;
+          p.x = x;
+          p.y = y;
+          p.car = null;
+          clearControls();
+          v.driver = null;
+          v.traffic = false;
+          v.speed = 0;
+          updateRide();
+          updateStreetHud();
+          return;
+        }
       }
-    }
     feed('降りるスペースがない');
     return;
   }
@@ -344,6 +360,9 @@ function enterExit() {
   } else if (theft) crime(1, '車両窃盗');
   if (theft) stats.stolen++;
   if (theft) v.stolen = true;
+  const approach = (p.x - v.x) * Math.cos(v.dir) + (p.y - v.y) * Math.sin(v.dir);
+  p.boardSide = (p.y - v.y) * Math.cos(v.dir) - (p.x - v.x) * Math.sin(v.dir) < 0 ? -1 : 1;
+  p.boardEnd = Math.abs(approach) > 25 ? Math.sign(approach) * 35 : 0;
   v.driver = 'player';
   v.traffic = false;
   v.police = false;

@@ -524,7 +524,16 @@ function updateStreetHud() {
   if (touchScreen) updateTouchButtons();
   root.classList.toggle(
     'inDanger',
-    !!(wanted || p.hurt || p.hp < 35 || p.weapon !== 1 || p.cool > 0 || mouse.down || keys.has('fire'))
+    !!(
+      wanted ||
+      p.hurt ||
+      p.hp < 35 ||
+      p.weapon !== 1 ||
+      p.cool > 0 ||
+      mouse.down ||
+      keys.has('fire') ||
+      worldPeople().some(a => !a.dead && a.alertUntil > time && a.sight)
+    )
   );
   root.classList.toggle('showCash', time < cashUntil || !!wanted);
   root.classList.toggle('showWork', !!(shift || mission || $('shiftNotice').textContent));

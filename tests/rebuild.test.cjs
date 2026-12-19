@@ -2824,3 +2824,411 @@ test('小画面でも20か所の休憩所を必要な人の欄だけ開いて待
     ['play', 'street-1', 0]
   );
 });
+
+test('車体は向きに応じて警察・抗争・プレイヤーの弾を止め、最初の一台だけに当たる', async t => {
+  const page = await street(t);
+  const result = await page.evaluate(() => {
+    const cases = [];
+    for (const kind of ['cop', 'patrol', 'player'])
+      for (const dt of [0.02, 0.16])
+        for (const angle of [0, Math.PI / 4, Math.PI / 2]) {
+          init(42);
+          play();
+          people = [];
+          p.x = kind === 'player' ? 530 : 670;
+          p.y = 600;
+          const a = actor(kind === 'player' ? 670 : 530, 600, 'cop');
+          people.push(a);
+          const front = vehicle(582, 600, angle, 'gray');
+          const rear = vehicle(634, 600, angle, 'red');
+          cars = [rear, front];
+          if (kind === 'patrol') cityShoot(a, p);
+          else fire(kind === 'player' ? p : a, 0, kind === 'player' ? 'p' : 'cop', 20);
+          for (let n = 0; n < 12; n++) {
+            if (kind === 'patrol') cityUpdate(dt);
+            else updateWorld(dt);
+          }
+          if (
+            front.hp !== (kind === 'patrol' ? 94.8 : 92) ||
+            !front.impact ||
+            rear.hp !== 100 ||
+            p.hp !== 100 ||
+            a.hp !== 100 ||
+            bullets.length ||
+            eventShots.length
+          )
+            cases.push([kind, dt, angle, front.hp, rear.hp, p.hp, a.hp]);
+        }
+    return cases;
+  });
+  assert.deepEqual(result, []);
+});
+
+test('発射直後の物陰・飛行中に入った車・射程の末端で判定し、運転中の被害軽減も維持する', async t => {
+  const page = await street(t);
+  assert.deepEqual(
+    await page.evaluate(() => {
+      init(42);
+      play();
+      people = [];
+      const source = actor(510, 600, 'cop');
+      const v = vehicle(524, 600, Math.PI / 2, 'red');
+      p.x = 650;
+      p.y = 600;
+      cars = [v];
+      fire(source, 0, 'cop', 20);
+      updateWorld(0.04);
+      const near = [p.hp, v.hp];
+      v.x = 600;
+      v.y = 660;
+      fire(source, 0, 'cop', 20);
+      updateWorld(0.04);
+      v.y = 600;
+      const save = snapshotWorld();
+      updateWorld(0.16);
+      const crossing = [p.hp, v.hp, bullets.length];
+      restoreSnapshot(parseSnapshot(save));
+      updateWorld(0.16);
+      const restored = [p.hp, cars[0].hp, bullets.length];
+      const driver = cars[0];
+      driver.x = p.x;
+      driver.driver = 'player';
+      p.car = driver;
+      fire(source, 0, 'cop', 20);
+      updateWorld(0.2);
+      const seated = [p.hp, driver.hp];
+      bullets.push({ x: 625, y: 600, life: 0.01, vx: 870, vy: 0, owner: 'cop', damage: 20 });
+      updateWorld(0.2);
+      return [near, crossing, restored, seated, [p.hp, bullets.length]];
+    }),
+    [
+      [100, 92],
+      [100, 84, 0],
+      [100, 84, 0],
+      [93, 84],
+      [86, 0]
+    ]
+  );
+});
+
+test('車の反対側は素手でも攻撃できず、店の中では屋外の同じ座標の車に遮られない', async t => {
+  const page = await street(t);
+  assert.deepEqual(
+    await page.evaluate(() => {
+      init(42);
+      play();
+      people = [];
+      p.x = 580;
+      p.y = 600;
+      p.dir = 0;
+      const enemy = cityActor({ x: 620, y: 600 }, 0, 'fighter');
+      Object.assign(enemy, { sight: true, alertUntil: 1 });
+      const car = vehicle(600, 600, Math.PI / 2, 'blue');
+      cars = [car];
+      const assisted = assistAttack(true);
+      attack();
+      const streetHp = enemy.hp;
+      enterBuilding(facilities[0]);
+      Object.assign(car, { x: 400, y: 525 });
+      p.x = 440;
+      p.y = 525;
+      fire({ x: 360, y: 525 }, 0, 'cop', 20);
+      updateWorld(0.16);
+      return [assisted, streetHp, !!scene, p.hp, car.hp];
+    }),
+    [false, 85, true, 80, 100]
+  );
+});
+
+test('警察と組織の照準は遮蔽で中断し、射線が開いてから再び半秒待つ', async t => {
+  const page = await street(t);
+  assert.deepEqual(
+    await page.evaluate(() => {
+      const outcomes = [];
+      for (const police of [true, false]) {
+        init(42);
+        play();
+        people = [];
+        cars = [];
+        p.x = 660;
+        p.y = 600;
+        const a = police ? actor(540, 600, 'cop') : cityActor({ x: 540, y: 600 }, 1, 'patrol');
+        if (police) {
+          people.push(a);
+          wanted = heat = 1;
+          spawnTimer = 99;
+        } else a.angryUntil = 10;
+        a.cool = 0;
+        const step = n => {
+          for (let j = 0; j < n; j++) update(0.02);
+        };
+        const shots = () => bullets.length + eventShots.length;
+        step(21);
+        updateUI();
+        const tracking = [a.sight, shots(), $('hud').classList.contains('inDanger')];
+        const obstacle = vehicle(600, 600, 0, 'gray');
+        obstacle.speed = 28;
+        cars.push(obstacle);
+        step(7);
+        const paused = [a.sight, shots(), a.x, a.y];
+        cars = [];
+        step(25);
+        const before = shots();
+        step(2);
+        outcomes.push([tracking, paused, before, shots()]);
+      }
+      return outcomes;
+    }),
+    Array(2).fill([[true, 0, true], [false, 0, 540, 600], 0, 1])
+  );
+});
+
+test('回り込み中に保存して再開しても、同じ場所から同じタイミングで攻撃する', async t => {
+  const page = await street(t);
+  const { first, again } = await page.evaluate(() => {
+    init(42);
+    play();
+    people = [];
+    p.x = 660;
+    p.y = 600;
+    cars = [vehicle(600, 600, Math.PI / 2, 'gray')];
+    const a = cityActor({ x: 540, y: 600 }, 1, 'patrol');
+    a.angryUntil = 10;
+    a.cool = 0;
+    for (let i = 0; i < 5; i++) update(0.02);
+    if (!a.flank || a.sight) throw Error('回り込みが始まっていません');
+    const saved = snapshotWorld();
+    function run() {
+      const actor = people[0];
+      let when,
+        at,
+        clip = false;
+      for (let j = 0; j < 180; j++) {
+        update(0.02);
+        if (Math.abs(actor.x - 600) < 22 && Math.abs(actor.y - 600) < 35) clip = true;
+        if (actor.sight && when == null) when = time;
+        if (eventShots.length && at == null) at = time;
+      }
+      return { when, at, clip, hp: p.hp, x: actor.x, y: actor.y, rngState };
+    }
+    const first = run();
+    restoreSnapshot(parseSnapshot(saved));
+    return { first, again: run() };
+  });
+  assert.deepEqual(again, first);
+  assert.ok(first.at - first.when >= 0.49 && first.hp < 100 && !first.clip);
+});
+
+test('駐車した車の側面で歩行と回避が止まり、斜め移動で回り、旧セーブの重なりから抜け出せる', async t => {
+  const page = await street(t);
+  const result = await page.evaluate(() => {
+    init(42);
+    play();
+    people = [];
+    const v = vehicle(600, 600, 0, 'gray');
+    cars = [v];
+    const positions = [];
+    for (const dt of [0.016, 0.02, 0.04, 0.1, 0.16]) {
+      p.x = 600;
+      p.y = 520;
+      for (let n = 0; n < 45; n++) moveOnFoot(0, 150 * dt);
+      positions.push([p.x, Math.round(p.y)]);
+    }
+    p.x = 600;
+    p.y = 555;
+    p.dir = -Math.PI / 2;
+    evade();
+    stepEvade(0.2);
+    const after = Math.round(p.y);
+    for (let n = 0; n < 22; n++) moveOnFoot(4, 4);
+    const around = p.x > 650 && p.y > 620;
+    p.x = 600;
+    p.y = 600;
+    moveOnFoot(0, 44);
+    const escaped = p.y > 625;
+    // Check the body in vehicle coordinates, independently of the collision code.
+    let hits = 0;
+    for (let k = 0; k < 24; k++) {
+      v.dir = (k * Math.PI) / 12;
+      p.x = 600;
+      p.y = 520;
+      const c = Math.cos(v.dir),
+        s = Math.sin(v.dir);
+      for (let j = 0; j < 32; j++) {
+        moveOnFoot(0, 9.2);
+        const x = (p.x - v.x) * c + (p.y - v.y) * s,
+          y = (p.y - v.y) * c - (p.x - v.x) * s;
+        if (Math.hypot(Math.max(0, Math.abs(x) - 25), Math.max(0, Math.abs(y) - 12)) < 4.99) hits++;
+      }
+    }
+    return [positions, after, around, escaped, hits];
+  });
+  assert.deepEqual(result, [Array(5).fill([600, 583]), 583, true, true, 0]);
+});
+
+test('徒歩の案内線は駐車車両と建物を避け、施設・目印・配送先・休憩所に届く', async t => {
+  const page = await street(t);
+  const result = await page.evaluate(() => {
+    init(42);
+    play();
+    cash = 3600;
+    for (const i of blocks.keys()) beginRenewal(i, 180);
+    time = 960;
+    finishRenewals(2);
+    const goals = [
+      ...facilities.map(b => b.door),
+      ...landmarks,
+      ...jobs.flatMap(j => [j.pick, j.drop]),
+      ...life.street.objects
+    ];
+    const parked = cars.filter(v => !v.driver && !v.traffic && !v.dead);
+    const starts = [p, ...junctions, ...landmarks];
+    let count = 0,
+      errors = [];
+    for (const start of starts)
+      for (const target of goals) {
+        if (dist(start, target) < 1) continue;
+        let last = start,
+          blockedBy = null;
+        const path = guidance(start, target);
+        for (const z of path) {
+          if (parked.some(v => carEntry(v, last, z, 4.99) !== Infinity)) blockedBy = 'car';
+          const n = Math.ceil(dist(last, z) / 3);
+          for (let i = 1; i <= n; i++)
+            if (!cityOutdoorFree(last.x + ((z.x - last.x) * i) / n, last.y + ((z.y - last.y) * i) / n, 12))
+              blockedBy = 'wall';
+          last = z;
+        }
+        count++;
+        if (blockedBy || dist(last, target) > 40)
+          errors.push([start.x, start.y, target.x, target.y, blockedBy]);
+      }
+    cars = [vehicle(600, 600, 0, 'red')];
+    const q = { x: 625 + Math.SQRT1_2 * 5, y: 612 + Math.SQRT1_2 * 5 };
+    const edge = guidance(q, { x: 900, y: 600 });
+    return [count, errors.slice(0, 5), edge.length > 0];
+  });
+  assert.ok(result[0] >= 1200);
+  assert.deepEqual(result.slice(1), [[], true]);
+});
+
+test('小画面で手配されたとき、警察の通知の表示と所持金・体力欄が重ならない', async t => {
+  const page = await street(t, { touch: true });
+  for (const [width, height] of [
+    [320, 568],
+    [375, 667],
+    [430, 932],
+    [667, 375]
+  ]) {
+    await page.setViewportSize({ width, height });
+    const shown = await page.evaluate(() => {
+      init(42);
+      play();
+      wanted = heat = 1;
+      feed('警察の増援が到着', true);
+      updateUI();
+      const a = $('feed').firstElementChild.getBoundingClientRect();
+      const b = $('top').getBoundingClientRect();
+      return [
+        a.width > 0 && b.width > 0,
+        a.bottom <= b.top || a.top >= b.bottom || a.right <= b.left || a.left >= b.right
+      ];
+    });
+    assert.deepEqual(shown, [true, true], width + 'x' + height);
+  }
+});
+
+test('乗車した側を保存し、車の向きが変わっても空きのある場所に降りる', async t => {
+  const page = await street(t);
+  const outcomes = await page.evaluate(() => {
+    const result = [];
+    for (const side of [-1, 1])
+      for (const occupied of [false, true]) {
+        init(42);
+        play();
+        people = [];
+        const v = vehicle(600, 600, 0, 'gray');
+        v.owned = true;
+        cars = [v];
+        p.x = 600;
+        p.y = 600 + side * 24;
+        enterExit();
+        p.car.dir = Math.PI / 2;
+        restoreSnapshot(parseSnapshot(snapshotWorld()));
+        if (occupied) for (const y of [574, 626]) cars.push(vehicle(600 - side * 36, y, Math.PI / 2, 'gray'));
+        enterExit();
+        result.push([!p.car, Math.sign(600 - p.x), !firstCover(p, p, null, footRadius)]);
+      }
+    return result;
+  });
+  assert.deepEqual(outcomes, [
+    [true, -1, true],
+    [true, 1, true],
+    [true, 1, true],
+    [true, -1, true]
+  ]);
+});
+
+test('射程外から追うときも車体を回り、敵意がなくなれば攻撃予告を消す', async t => {
+  const page = await street(t);
+  const result = await page.evaluate(() => {
+    init(42);
+    play();
+    people = [];
+    p.x = 760;
+    p.y = 600;
+    cars = [vehicle(525, 600, Math.PI / 2, 'gray')];
+    const a = cityActor({ x: 450, y: 600 }, 1, 'patrol');
+    a.cool = 0;
+    a.angryUntil = 20;
+    let crossed = false;
+    for (let i = 0; i < 125 && !a.sight; i++) {
+      update(0.04);
+      if (Math.abs(a.x - 525) < 13 && Math.abs(a.y - 600) < 25) crossed = true;
+    }
+    const sight = a.sight && a.alertUntil > time;
+    a.angryUntil = 0;
+    update(0.04);
+    return [crossed, sight, a.sight, a.alertUntil, eventShots.length];
+  });
+  assert.deepEqual(result, [false, true, false, 0, 0]);
+});
+
+test('故障車から折り返す車は、接近中の対向車に譲り、十分に通過したら発進する', async t => {
+  const page = await street(t);
+  const result = await page.evaluate(() => {
+    init(42);
+    play();
+    const edges = lanes.map((l, i) => i).filter(i => lanes[i].from === 5);
+    return edges.map(i => {
+      const l = lanes[i];
+      const reverse = junctions[l.to].exits.find(idx => lanes[idx].to === l.from);
+      const v = cars.find(o => o.traffic);
+      const other = cars.find(o => o.traffic && o !== v);
+      const broken = vehicle(0, 0, 0, 'gray');
+      cars = [v, broken, other];
+      const along = l.length / 2;
+      Object.assign(v, lanePoint(l, along), {
+        edge: i,
+        along,
+        speed: 0,
+        stopped: 4,
+        turn: null,
+        complaintAt: 10
+      });
+      Object.assign(broken, lanePoint(l, along + 46));
+      const turn = [];
+      for (const d of [-120, 34, 90]) {
+        Object.assign(other, lanePoint(lanes[reverse], along + d), {
+          edge: reverse,
+          along: along + d,
+          turn: null
+        });
+        advanceTraffic(v, 0.04);
+        turn.push(v.turn?.next === reverse);
+      }
+      return turn;
+    });
+  });
+  assert.deepEqual(result, Array(4).fill([false, false, true]));
+});

@@ -364,8 +364,9 @@ function cityPlayerHit(a, n) {
 function cityShoot(a, target, indoors = false) {
   let dir = ang(a, target) + rand(-0.07, 0.07);
   eventShots.push({
-    x: a.x + Math.cos(dir) * 16,
-    y: a.y + Math.sin(dir) * 16,
+    x: a.x,
+    y: a.y,
+    muzzle: 16 / 720,
     px: a.x,
     py: a.y,
     vx: Math.cos(dir) * 720,
@@ -403,6 +404,26 @@ function citySteer(a, q, s, dt, smart = false) {
   if (cityOutdoorFree(a.x + dx, a.y, a.r)) a.x += dx;
   if (cityOutdoorFree(a.x, a.y + dy, a.r)) a.y += dy;
   a.step += s * dt;
+}
+
+function hitEventActor(b, inside) {
+  const a = people.find(
+    a =>
+      !a.dead &&
+      !a.onBoard &&
+      a !== b.source &&
+      dist(a, b) < a.r + 1 &&
+      !(a.faction >= 0 && a.faction === b.source.faction) &&
+      !(a.cityKind === 'officer' && b.source.cityKind === 'officer')
+  );
+  if (a) {
+    hurt(a, b.damage, false);
+    return true;
+  }
+  if (inside || (member >= 0 && b.source.faction === member && !(b.source.angryUntil > time))) return false;
+  if (dist(p, b) >= (p.car ? 23 : p.r)) return false;
+  hurt(p, b.damage);
+  return true;
 }
 
 function cityUpdate(dt) {
@@ -462,17 +483,15 @@ function cityUpdate(dt) {
                 (e.attacker === member || e.defender === member))))) &&
         dist(a, p) < 340;
       if (hostile && (!target || dist(a, p) < dist(a, target))) target = p;
+      if (!target && a.alertUntil) {
+        a.alertUntil = 0;
+        a.sight = false;
+        a.flank = null;
+      }
       if (target) {
-        let d = dist(a, target);
-        a.sight = d <= 155 && los(a, target);
-        if (target === p) a.alertUntil = time + 0.32;
-        if (!a.sight) citySteer(a, target, 87, dt, true);
-        else {
-          a.dir = ang(a, target);
-          if (a.cool <= 0) {
-            a.cool = rand(0.65, 1.35);
-            cityShoot(a, target, !!inside);
-          }
+        if (lineUpAttack(a, target, 155, 87, dt)) {
+          a.cool = rand(0.65, 1.35);
+          cityShoot(a, target, !!inside);
         }
       } else if (a.route) {
         let q = a.route[a.idx];
@@ -483,44 +502,7 @@ function cityUpdate(dt) {
         citySteer(a, q, 50, dt, true);
       }
     }
-    for (let b of eventShots) {
-      b.life -= dt;
-      if (b.life <= 0) continue;
-      b.px = b.x;
-      b.py = b.y;
-      let n = Math.max(1, Math.ceil((Math.hypot(b.vx, b.vy) * dt) / 6));
-      for (let i = 0; i < n; i++) {
-        b.x += (b.vx * dt) / n;
-        b.y += (b.vy * dt) / n;
-        if (!cityOutdoorFree(b.x, b.y, 1)) {
-          b.life = 0;
-          break;
-        }
-        let a = people.find(
-          a =>
-            !a.dead &&
-            !a.onBoard &&
-            a !== b.source &&
-            dist(a, b) < a.r + 1 &&
-            !(a.faction >= 0 && a.faction === b.source.faction) &&
-            !(a.cityKind === 'officer' && b.source.cityKind === 'officer')
-        );
-        if (a) {
-          hurt(a, b.damage, false);
-          b.life = 0;
-          break;
-        }
-        if (
-          !inside &&
-          !(member >= 0 && b.source.faction === member && !(b.source.angryUntil > time)) &&
-          dist(p, b) < (p.car ? 23 : p.r)
-        ) {
-          hurt(p, b.damage);
-          b.life = 0;
-          break;
-        }
-      }
-    }
+    for (const b of eventShots) advanceShot(b, dt, hitEventActor, inside);
     eventShots = eventShots.filter(b => b.life > 0);
     for (let e of [...cityEvents]) {
       // The scene deadline is for pickup. A loaded patient travels on the medic's shift clock.

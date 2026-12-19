@@ -4,24 +4,27 @@
 // Buildings stay fixed. Copy the grid for a trip so parked cars can move between trips.
 const roadStep = 24;
 let roadGrid, routeCache;
-function drivingGrid() {
+function guidanceGrid() {
   if (roadGrid) return roadGrid;
   const w = WW / roadStep + 1,
     h = WH / roadStep + 1;
   const grid = new Uint8Array(w * h),
+    walking = new Uint8Array(w * h),
     points = [];
   for (let i = 0; i < grid.length; i++) {
     const x = (i % w) * roadStep,
       y = Math.floor(i / w) * roadStep;
     // The outermost lanes run just 24 px from the city limits. Cars have a 23 px radius.
     grid[i] = +!cityOutdoorFree(x, y, 23.5);
+    // A 17px clearance keeps a 12px walker clear even halfway along a 24px edge.
+    walking[i] = grid[i] && !cityOutdoorFree(x, y, 17) ? 1 : 0;
     const offX = x - Math.round(x / S) * S,
       offY = y - Math.round(y / S) * S;
     const point = { x, y, offX, offY };
     point.surface = groundAt(point);
     points.push(point);
   }
-  roadGrid = { w, h, grid, points };
+  roadGrid = { w, h, grid, walking, points };
   return roadGrid;
 }
 function drivingCost(index, dx, dy) {
@@ -33,10 +36,13 @@ function drivingCost(index, dx, dy) {
   if (offset === 24 || Math.max(Math.abs(point.offX), Math.abs(point.offY)) <= 48) return 1;
   return offset === 0 || offset === 48 ? 2 : 3;
 }
-function driveRoute(start, target, car) {
-  const { w, h, points, grid: base } = drivingGrid(),
-    grid = base.slice();
-  const parked = cars.filter(v => v !== car && !v.dead && !v.traffic && Math.abs(v.speed) < 1);
+function streetRoute(start, target, car) {
+  const base = guidanceGrid();
+  const { w, h, points } = base;
+  const grid = (car ? base.grid : base.walking).slice();
+  const parked = cars.filter(
+    v => v !== car && !v.dead && !v.traffic && Math.abs(v.speed) < 1 && (car || !v.driver)
+  );
   function nearby(q, r, visit) {
     const x = Math.round(q.x / roadStep),
       y = Math.round(q.y / roadStep);
@@ -48,7 +54,7 @@ function driveRoute(start, target, car) {
   }
   for (const v of parked)
     nearby(v, 2, (id, d) => {
-      if (d < 42) grid[id] = 1;
+      if (d < (car ? 42 : 36)) grid[id] = 1;
     });
   // The first and last short segments may be off the grid, e.g. leaving a parking space.
   function clear(a, b) {
@@ -56,7 +62,8 @@ function driveRoute(start, target, car) {
     for (let i = 1; i <= steps; i++) {
       const x = a.x + ((b.x - a.x) * i) / steps,
         y = a.y + ((b.y - a.y) * i) / steps;
-      if (!cityOutdoorFree(x, y, car.r) || parked.some(v => Math.hypot(v.x - x, v.y - y) < 39)) return false;
+      if (!cityOutdoorFree(x, y, car ? car.r : 12)) return false;
+      if (parked.some(v => (car ? Math.hypot(v.x - x, v.y - y) < 39 : footContact(v, x, y)))) return false;
     }
     return true;
   }
@@ -73,7 +80,7 @@ function driveRoute(start, target, car) {
   const s = closest(start, true),
     t = closest(target, false);
   if (s < 0 || t < 0) return [];
-  const path = gridPath({ w, h, grid }, s, t, drivingCost);
+  const path = gridPath({ w, h, grid }, s, t, car ? drivingCost : () => 1);
   if (!path.length && s !== t) return [];
   const route = [points[s], ...path.map(z => points[z])];
   const last = points[t],
@@ -94,21 +101,10 @@ function driveRoute(start, target, car) {
 
 function guidance(start, target) {
   const car = !scene && p.car;
-  const step = car ? roadStep : CELL;
-  const cell = car ? Math.round : Math.floor;
-  const key = [cell(start.x / step), cell(start.y / step), target.x, target.y].join('/');
-  if (
-    routeCache?.key === key &&
-    routeCache.car === car &&
-    (!car || (time >= routeCache.at && time - routeCache.at < 1))
-  )
+  const key = [Math.round(start.x / roadStep), Math.round(start.y / roadStep), target.x, target.y].join('/');
+  if (routeCache?.key === key && routeCache.car === car && time >= routeCache.at && time - routeCache.at < 1)
     return routeCache.path;
-  let path;
-  if (car) path = driveRoute(start, target, car);
-  else {
-    path = findPath(start, target, true);
-    if (cityOutdoorFree(target.x, target.y, 8)) path.push({ x: target.x, y: target.y });
-  }
+  const path = streetRoute(start, target, car);
   routeCache = { key, car, path, at: time };
   return path;
 }

@@ -52,6 +52,9 @@ function streetSound(type, source) {
   } else if (type === 'horn') {
     playNote(384, 379, 0.41, 0.055, 'triangle');
     playNote(488, 482, 0.36, 0.042, 'triangle');
+  } else if (type === 'metal') {
+    playNote(1160, 770, 0.11, 0.024, 'triangle');
+    playNote(435, 315, 0.16, 0.026);
   } else if (type === 'can') {
     playNote(1308, 680, 0.16, 0.035);
     playNote(866, 550, 0.23, 0.022, 'triangle', 0.08);

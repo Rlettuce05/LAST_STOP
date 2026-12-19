@@ -98,7 +98,7 @@ function checkArrest(dt) {
     p.weapon === 1 &&
     !mouse.down &&
     !keys.has('fire') &&
-    worldPeople().some(a => a.role === 'cop' && !a.dead && dist(a, p) < 26)
+    worldPeople().some(a => a.role === 'cop' && !a.dead && dist(a, p) < 26 && los(a, p) && !firstCover(a, p))
   ) {
     life.arrestHold = (life.arrestHold || 0) + dt;
     if (life.arrestHold > 1.5) {

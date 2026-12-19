@@ -316,6 +316,12 @@ body:has(#overlay:not(.hidden), #phoneOverlay:not(.hidden)) #touch {
     width: 92vw;
     max-height: 100px;
   }
+  body #hud.explore:is(.showCash, .inDanger):not(.showWork) #feed {
+    left: 7px;
+    width: calc(60vw - 14px);
+    min-width: 0;
+    transform: none;
+  }
   body #hud.explore.showWork #feed {
     top: auto;
     bottom: 262px;

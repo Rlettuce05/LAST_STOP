@@ -162,6 +162,7 @@ function restoreSnapshot(data) {
     shake,
     impactFlash
   } = data);
+  routeCache = null;
   emp = life.emp;
   interiors.clear();
   for (const [index, room] of data.rooms) {
