@@ -299,6 +299,7 @@ function placePanel(place, add, button) {
   } else add((place.i === 5 ? showNight() != null : isEvening()) ? place.night : place.day);
   if (place === kiteWheel) kiteWheelPanel(add, button);
   if (place.i === 5) exhibitionMenu(add, button);
+  if (place === landing) pierGuide(add, button);
   if (place.i === 9) {
     const cafe = facilities.find(b => b.type === 'cafe');
     add('NIGHT CAFE　' + doorState(cafe).label);

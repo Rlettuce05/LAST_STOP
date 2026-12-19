@@ -86,6 +86,8 @@ function initStreet(restoring = false) {
 function streetOptions() {
   if (scene || p.car) return [];
   if (p.seat) return [{ kind: 'rise', x: p.x, y: p.y, label: '立ち上がる' }];
+  const bell = pierBellNear();
+  if (bell) return [{ kind: 'pierBell', ...bell, ref: bell }];
   return life.street.objects
     .filter(o => dist(o, p) < 49)
     .map(o => ({
@@ -110,7 +112,14 @@ function routineStep(a, dt) {
   const profile = localById.get(a.residentId);
   if (!profile || !a.routine) return false;
   const s = a.routine;
-  if (s.until > time) return true;
+  if (s.until > time) {
+    // A fright or a trip with the player can pull a resting resident
+    // away from home. Walk back before taking up the old pose again.
+    const [x, y] = profile.route[s.point];
+    if (Math.hypot(a.x - x, a.y - y) < 16) return true;
+    s.until = 0;
+    s.pose = 'walk';
+  }
   if (s.until) {
     s.point = (s.point + 1) % profile.route.length;
     s.until = 0;
@@ -202,6 +211,7 @@ function pushBasket(o, actor, power) {
 }
 function streetTick(dt) {
   fairTick();
+  launchTick(dt);
   const st = life.street;
   if (p.car?.usedFrom != null) spotLocalCar(p.car);
   const mark = Math.floor(careerNow() / 60);
@@ -263,6 +273,10 @@ function sitDown(o) {
   feed('腰を下ろした。移動か [E] で立つ');
 }
 function streetAction(action) {
+  if (action.kind === 'pierBell') {
+    ringPierBell(action.ref);
+    return true;
+  }
   if (action.kind === 'rise') {
     p.seat = null;
     return true;
@@ -295,6 +309,8 @@ function localChat(a, add, button) {
   }
   const mina = profile === locals[0],
     r = life.residents[a.residentId];
+  if (mina && r.friend >= 0 && life.street.launch?.broadcast)
+    add('「父の送信機から港の汽笛が聞こえたよ。あの合図、あなたが鳴らしたの？」');
   const text =
     r.friend < 0
       ? '今は話したくない。'
@@ -365,10 +381,11 @@ function streetPanel(o, add, button) {
     add('「客船は来なくても、電波くらいは届けたい。今日も商店街からお送りします」');
     for (const [i, label] of ['受信をやめる', '波止場 FM', '夜勤便 AM'].entries())
       button(label, () => {
-        life.street.station = i;
+        tuneRadio(i);
         closeLife();
         feed(i ? label + ' に合わせた' : 'ラジオを切った');
       });
+    if (o.id === 'row-radio') alleyBroadcast(add, button);
   } else if (o.kind === 'arcade') {
     $('lifeTitle').textContent = '波止場キャッチ';
     add('白いクレーンが黄色い荷物の上に来たら、3回続けてつかもう。');

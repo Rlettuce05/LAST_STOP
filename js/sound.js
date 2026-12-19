@@ -119,7 +119,7 @@ function updateSound() {
       streetSound('bell', { x: 197, y: 470 });
     if (p.car?.slip && Math.abs(p.car.speed) > 45) streetSound('skid', p);
   }
-  if (life.street.station && t >= nextBeat) {
+  if (life.street.station && !life.street.launch?.playback && t >= nextBeat) {
     const slow = life.street.station === 2,
       step = patternIndex++ % 16;
     nextBeat = t + (slow ? 0.39 : 0.27);
@@ -212,5 +212,22 @@ function nearbyVoices() {
       note(f * 2, end * 2, 0.09, volume * 0.36, 'sine', pan, i * 0.144);
     }
     break;
+  }
+}
+
+// Twin ship horns answer a pair of brass bells an octave higher.
+// A phone recording stays centred even far inland.
+function harborNote(pitch, ship, source) {
+  if (mode !== 'play' || (source && scene)) return;
+  const gain = source ? Math.max(0, 1 - dist(p, source) / (ship ? 630 : 320)) : 0.7;
+  const pan = source ? (source.x - p.x) / 330 : 0;
+  const f = (pitch === '高' ? 330 : 220) * (ship ? 1 : 2);
+  if (ship) {
+    note(f * 0.94, f, 0.8, 0.077 * gain, 'triangle', pan);
+    note(f * 1.49, f * 1.5, 0.66, 0.026 * gain, 'sine', pan, 0.04);
+  } else {
+    note(f, f * 0.998, 1.15, 0.061 * gain, 'sine', pan);
+    note(f * 2.65, f * 2.61, 0.32, 0.019 * gain, 'sine', pan);
+    note(f * 4, f * 3.98, 0.09, 0.012 * gain, 'triangle', pan);
   }
 }

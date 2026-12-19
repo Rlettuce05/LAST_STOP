@@ -35,12 +35,33 @@ function waitForPass(a, dx, dy) {
       a.dir = ang(a, v);
       // If driver and walker are facing each other they can both be
       // waiting. Step towards the nearer corner, then resume the route.
-      if (v.stopped > 0.7 && v.yielding) {
+      if (v.stopped > 0.7) {
         const c = Math.cos(v.dir),
           s = Math.sin(v.dir);
         const side = Math.sign((a.y - v.y) * c - (a.x - v.x) * s) || 1;
         const step = Math.min(15, Math.hypot(dx, dy));
-        const detour = { x: a.x - s * side * step, y: a.y + c * side * step };
+        // A walker caught between opposing queues may hit a door of a
+        // second car whose driver is waiting for the first. Follow that
+        // side to the nearest end, instead of stepping back into the road.
+        const along = (a.x - v.x) * c + (a.y - v.y) * s;
+        const end = Math.sign(along) || 1;
+        let detour =
+          !v.yielding && Math.abs(along + t * (dx * c + dy * s)) < 25 + footRadius - 1e-6
+            ? { x: a.x + c * end * step, y: a.y + s * end * step }
+            : { x: a.x - s * side * step, y: a.y + c * side * step };
+        if (firstCover(a, detour, v, footRadius)) {
+          // Two noses can leave a diagonal way out while neither side is
+          // clear. Try the forward diagonals without cutting either corner.
+          const heading = Math.atan2(dy, dx);
+          for (const sign of [-1, 1]) {
+            const angle = heading + (sign * Math.PI) / 4;
+            const q = { x: a.x + step * Math.cos(angle), y: a.y + step * Math.sin(angle) };
+            if (!blocked(q.x, q.y, a.r) && !firstCover(a, q, null, footRadius)) {
+              detour = q;
+              break;
+            }
+          }
+        }
         if (!blocked(detour.x, detour.y, a.r) && !firstCover(a, detour, v, footRadius)) {
           a.dir = ang(a, detour);
           a.x = detour.x;

@@ -459,7 +459,16 @@ async function retainedHeap(browser) {
       report.carMigration = await migrateCars(browser, process.argv[2]);
       report.clubMigration = await migrateClub(browser, process.argv[2]);
     }
-    for (const scene of ['standard', 'light', 'rain-drive', 'cafe', 'bus', 'kite', 'night-market']) {
+    for (const scene of [
+      'standard',
+      'light',
+      'rain-drive',
+      'cafe',
+      'bus',
+      'kite',
+      'night-market',
+      'launch'
+    ]) {
       const page = await browser.newPage({ viewport: report.viewport });
       const errors = [];
       page.on('pageerror', e => errors.push(e.message));
@@ -499,6 +508,10 @@ async function retainedHeap(browser) {
             b.textContent.includes('赤い凧')
           );
           loan.click();
+        }
+        if (scene === 'launch') {
+          time = 7;
+          Object.assign(p, { x: pierBells[0].x, y: pierBells[0].y + 16 });
         }
         if (scene === 'night-market') {
           time = 80;
@@ -542,6 +555,12 @@ async function retainedHeap(browser) {
       }
       if (scene === 'night-market')
         assert.ok(await page.evaluate(() => fairAt(1).pattern === 1 && guestsAt(fairAt(1)).length === 3));
+      if (scene === 'launch')
+        assert.ok(
+          await page.evaluate(
+            () => launchAt().moored && pierBellNear() === pierBells[0] && launchReadout().includes('低高低')
+          )
+        );
       report.samples.push({ scene, light: scene === 'light', ...sample });
       assert.deepEqual(errors, []);
       await page.close();

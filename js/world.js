@@ -310,11 +310,11 @@ function nearest(list, limit = Infinity, from = p) {
   return a;
 }
 
-function los(a, b) {
+function los(a, b, radius = 2) {
   let d = dist(a, b),
     n = Math.ceil(d / 14);
   for (let i = 1; i < n; i++)
-    if (blocked(a.x + ((b.x - a.x) * i) / n, a.y + ((b.y - a.y) * i) / n, 2)) return false;
+    if (blocked(a.x + ((b.x - a.x) * i) / n, a.y + ((b.y - a.y) * i) / n, radius)) return false;
   return true;
 }
 

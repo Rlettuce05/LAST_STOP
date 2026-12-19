@@ -268,6 +268,12 @@ function hillNews() {
 }
 
 function localQuote(profile) {
+  if (profile.place === landing) {
+    if (life.street.launch?.broadcast)
+      return '今朝、ラジオからいつもの汽笛が聞こえてね。家で手を振っちゃった。';
+    if (life.street.launch?.record) return 'こよみと息がぴったりね。時計塔の裏の放送室に持っていったら？';
+    if (launchAt().moored) return '船が鳴らした順に、左の低い鐘と右の高い鐘を鳴らしてみて。';
+  }
   if (profile.place === kiteHill) {
     if (kiteSnagged()) return '私が作った赤い凧、北の街灯に絡まっちゃった。';
     if (life.street.kite?.signal != null) return 'ナギさんから聞いたよ。リボン、選んでくれた色に替えたよ。';

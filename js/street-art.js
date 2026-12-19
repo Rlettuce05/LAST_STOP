@@ -189,7 +189,7 @@ function drawStreet() {
       circ(0, 0, 8, '#43595b');
       for (let i = 0; i < 3; i++) circ(i * 4 - 5, i % 2 ? 3 : -2, 2.6, '#9faeaf');
     }
-    const near = !p.car && dist(o, p) < 49;
+    const near = !p.car && dist(o, p) < 49 && !pierBellNear();
     if (!p.seat && !p.car && !p.kite && (near || !st.discoveries.includes(o.id))) {
       const y = (o.kind === 'commons' ? -59 : -28) + Math.sin(time * 2.7) * 1.8;
       const color = near ? '#ffda80' : '#fff3c7';
@@ -298,19 +298,35 @@ function voiceBoxes() {
     .sort((a, b) => dist(a, p) - dist(b, p));
   const kite = !scene && p.kite && kiteScreenPoint();
   const banner = kite && candidates.length ? $('feed').getBoundingClientRect() : null;
+  const pads =
+    touchDevice.matches && candidates.length
+      ? [...document.querySelectorAll('#touch > div')].map(el => el.getBoundingClientRect())
+      : [];
   for (const a of candidates) {
     const ax = Vw / 2 + (a.x - cam.x) * zoom,
       ay = Vh / 2 + (a.y - cam.y) * zoom;
     if (ax < 0 || ax > Vw || ay < 0 || ay > Vh) continue;
     const width = Math.min(Vw - 16, Array.from(a.speech.text).length * size + 20);
-    const x = clamp(ax, width / 2 + 8, Vw - width / 2 - 8);
     const peer = chatPeer(a);
     const side = peer && peer.y < a.y - 15 ? 1 : -1;
     const offset = 24 * zoom + height / 2 + 8;
     for (const direction of [side, -side, side * 2, -side * 2]) {
       const y = ay + direction * offset;
       if (y < height / 2 + 5 || y > Vh - height / 2 - 5) continue;
+      // Speech below the quayside instruments can otherwise run under
+      // the action pad at the right edge of the map in landscape.
+      let left = 8,
+        right = Vw - 8;
+      for (const pad of pads) {
+        if (!pad.width || pad.top >= y + height / 2 || pad.bottom <= y - height / 2) continue;
+        if (pad.left < Vw / 2) left = pad.right + 4;
+        else right = pad.left - 4;
+      }
+      if (right - left < width) continue;
+      const x = clamp(ax, left + width / 2, right - width / 2);
+      if (Math.abs(ax - x) > width / 2 + 18) continue;
       if (!scene && life.street.fairs && coversFair(x, y, width, height)) continue;
+      if (!scene && coversPier(x, y, width, height)) continue;
       if (kite) {
         const kx = Vw / 2 + (kite.x - cam.x) * zoom;
         const ky = Vh / 2 + (kite.y - cam.y) * zoom;

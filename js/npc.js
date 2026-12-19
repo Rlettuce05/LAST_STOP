@@ -34,7 +34,8 @@ function steer(a, b, s, dt, smart = false) {
   let q = b;
   if (smart) {
     a.pathT -= dt;
-    if (los(a, b)) {
+    // Seeing a doorway past the corner does not mean shoulders fit there.
+    if (los(a, b, scene ? 2 : a.r)) {
       a.path = [];
     } else {
       if (a.pathT <= 0 || !a.path.length) {

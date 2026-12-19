@@ -56,7 +56,20 @@ function circuit({ seed, i }) {
     ticks = 0;
   while (p.car && v.trial && (v.trial.left || Math.abs(v.speed) > 0) && ticks++ < 2200) {
     const old = { x: v.x, y: v.y };
-    const target = route[index];
+    // Pass a stranded car on the building side of the northern road.
+    const waypoint = route[index];
+    const detour =
+      waypoint.x === 1877 &&
+      waypoint.y === y + 79 &&
+      cars.some(
+        o =>
+          o !== v &&
+          o.incidentBlock === i &&
+          o.x > waypoint.x &&
+          o.x < v.x + 45 &&
+          Math.abs(o.y - waypoint.y) < 40
+      );
+    const target = detour ? { x: Math.max(waypoint.x, v.x - 80), y: y + 103 } : waypoint;
     const angle = wrap(ang(v, target) - v.dir) - (v.steer || 0) * 0.12;
     keys.clear();
     keys.add('shift');
@@ -64,7 +77,7 @@ function circuit({ seed, i }) {
     if (v.speed < 52) keys.add('w');
     update(0.04);
     meters += dist(old, v) / 3;
-    if (dist(v, target) < 29) {
+    if (dist(v, waypoint) < 29) {
       path.push([Math.round(v.x), Math.round(v.y)]);
       index++;
     }

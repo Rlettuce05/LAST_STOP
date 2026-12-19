@@ -44,7 +44,15 @@ function worldOptions() {
         label: mission.stage === 'pickup' ? '荷物を回収' : '荷物を届ける'
       });
   }
-  opts.push(...cityOptions(), ...gangOptions(), ...streetOptions());
+  const street = streetOptions();
+  // The union entrance shares the west bell's approach. Keep the gang
+  // task actionable, and open HQ directly from the marked doorway.
+  const gang = gangOptions();
+  opts.push(
+    ...cityOptions(),
+    ...(street[0]?.kind === 'pierBell' ? gang.filter(o => o.kind !== 'ganghq') : gang),
+    ...street
+  );
   return opts;
 }
 

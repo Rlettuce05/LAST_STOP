@@ -552,12 +552,18 @@ function phoneContent(app, { text, head, button, go, leave, openEmp }) {
       text(weatherReport());
       ['切る', '波止場 FM', '夜勤便 AM'].forEach((name, n) =>
         button((life.street.station === n ? '●　' : '') + name, () => {
-          life.street.station = n;
-          life.street.airAt = time;
+          tuneRadio(n);
           refresh();
         })
       );
-      text(life.street.station ? radioStory() : '放送を選ぶと音楽と街の便りが流れます。');
+      text(
+        life.street.station
+          ? life.street.launch?.playback
+            ? life.street.caption
+            : radioStory()
+          : '放送を選ぶと音楽と街の便りが流れます。'
+      );
+      launchRadio(text, head, button, go, leave);
       if (!soundEnabled || !masterVolume) text('音量設定で消音中です。');
       break;
   }

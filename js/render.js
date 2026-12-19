@@ -410,8 +410,11 @@ function drawActor(a, player = false, showName = false) {
   if (a.atTable && !a.panic) drawDinerGuest(a);
   if (a.serviceRole) drawResponseGear(a);
   if (a.chat && !a.panic) drawGreeting(a, c);
-  else if (!a.panic && time - a.thankedAt < 0.85) {
-    const lift = Math.sin(((time - a.thankedAt) / 0.85) * Math.PI);
+  else if (!a.panic && (time - a.thankedAt < 0.85 || time - a.waveAt < 2)) {
+    const lift =
+      time - a.waveAt < 2
+        ? 0.64 + 0.36 * Math.sin((time - a.waveAt) * 12)
+        : Math.sin(((time - a.thankedAt) / 0.85) * Math.PI);
     line(2, -7, 6 + 6 * lift, -9 - 8 * lift, c, 5);
     circ(7 + 6 * lift, -9 - 8 * lift, 3, '#efc29e');
   }
@@ -489,7 +492,7 @@ function drawActor(a, player = false, showName = false) {
       line(a.x + side * 6, y - 5, a.x, y, '#12383c', 6);
       line(a.x + side * 6, y - 5, a.x, y, '#7de6bd', 3);
     }
-  } else if (showName && !fairRole(a)) {
+  } else if (showName && !fairRole(a) && (scene || dist(a, landing) > 75)) {
     const r = life.residents[a.residentId];
     if (r && !(a.speech?.until > time)) {
       g.save();

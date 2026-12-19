@@ -123,8 +123,12 @@ function careerInit() {
   $('careerOverlay').classList.add('hidden');
 }
 
+function cityMinutes() {
+  return 1060 + time * 3;
+}
+
 function careerNow() {
-  return Math.floor(1060 + time * 3);
+  return Math.floor(cityMinutes());
 }
 
 function careerTime(n) {

@@ -87,9 +87,7 @@ function bakeQuarters(ctx) {
     box(2721 + ((j * 79) % 119), 1347 + j * 4, 8 + (j % 18), 1, j % 3 ? '#4d8491' : '#77a3a9');
   for (let i = 0; i < 12; i++) box(2728 + i * 11, 1580, 10, 76, '#9e8665');
   for (const u of [2728, 2852]) for (const y of [1584, 1648]) disk(u, y, 6, '#54473a');
-  box(2735, 1588, 108, 43, '#3c4e50');
-  print('潮 見 埠 頭', 2789, 1607, '#e6d6a0', 14);
-  print('PIER   05', 2789, 1622, '#b1c8bf', 10);
+  // The two signal rows and timetable are painted live by drawLanding.
   box(1930, 1538, 150, 111, '#32424a');
   box(1936, 1544, 138, 73, '#a9d3ce');
   disk(2053, 1565, 11, '#f9d387');
@@ -189,12 +187,7 @@ function drawPlaces() {
       if (developed) txt('第１工区　工事再開', 2004, 1523, '#fff2a5', 13, 'center', 800);
       if (dark && Math.floor(time * 2) % 2 === 0) glow(1935, 1544, 32, '#ff9332cf');
     }
-    if (o.i === 14) {
-      for (let j = 0; j < 20; j++) {
-        const x = 2728 + ((j * 17) % 105) + Math.sin(j + time) * 7;
-        line(x, 1360 + j * 11, x + 14, 1359 + j * 11, '#b9dad688', 2);
-      }
-    }
+    if (o.i === 14) drawLanding();
   }
   if (dark) for (const lamp of streetProps) if (visible(lamp)) glow(lamp.x, lamp.y, 66, '#ffce7054');
 }

@@ -5555,3 +5555,452 @@ test('右折車の前を住民が横切るとき、隣の列の先頭と互い�
   });
   assert.deepEqual(result, [true, true, true, false]);
 });
+
+test('潮待ち通りから徒歩で桟橋へ。二音目で保存し、合奏の録音を持ち帰って時報にする', async t => {
+  const page = await street(t);
+  await page.evaluate(() => {
+    init(42);
+    play();
+  });
+  const key = k => page.keyboard.press(k);
+  const walk = async target =>
+    page.evaluate(goal => {
+      const q = goal || { ...waypoint };
+      if (!q.x) throw Error('No waypoint');
+      let path = [...guidance(p, q), q],
+        last = { x: p.x, y: p.y };
+      for (let i = 0; i < 1250 && dist(p, q) > 9; i++) {
+        if (i % 25 === 24) {
+          if (dist(p, last) < 16) path = [...guidance(p, q), q];
+          last = { x: p.x, y: p.y };
+        }
+        while (path.length > 1 && dist(p, path[0]) < 8) path.shift();
+        const dx = path[0].x - p.x,
+          dy = path[0].y - p.y;
+        keys.clear();
+        keys.add('shift');
+        if (Math.abs(dx) > 4) keys.add(dx > 0 ? 'd' : 'a');
+        if (Math.abs(dy) > 4) keys.add(dy > 0 ? 's' : 'w');
+        update(0.04);
+      }
+      keys.clear();
+      updateUI();
+      render();
+      if (dist(p, q) > 9) throw Error(JSON.stringify([p.x, p.y, q, time, mode]));
+    }, target);
+  const click = name => page.getByRole('button', { name }).click();
+  await walk({ x: 300, y: 307 });
+  await key('e');
+  await click('潮見埠頭の鐘を地図に記す');
+  assert.ok(
+    await page.evaluate(() => !life.street.discoveries.includes('seen-14') && dist(waypoint, landing) === 0)
+  );
+  await walk();
+  await key('e');
+  assert.match(await page.locator('#lifeBody').innerText(), /こよみ.*低高低/);
+  await key('Escape');
+  for (const [i, pitch] of [...'低高低'].entries()) {
+    await walk({ x: pitch === '低' ? 2748 : 2848, y: 1685 });
+    await key('e');
+    await page.evaluate(() => {
+      for (let j = 0; j < 6; j++) update(0.04);
+      render();
+    });
+    if (i === 1) {
+      await key('k');
+      assert.ok(
+        await page.evaluate(
+          () => loadGame() && life.street.launch.played === '低高' && !life.street.launch.record
+        )
+      );
+    }
+  }
+  assert.deepEqual(
+    await page.evaluate(() => [
+      life.street.launch.record,
+      life.street.launch.broadcast ?? null,
+      cash,
+      stats.jobs,
+      stats.earned
+    ]),
+    ['低高低', null, 250, 0, 0]
+  );
+  await key('p');
+  await click(/ラジオ/);
+  await click('時計塔の裏のラジオを地図に記す');
+  await walk();
+  await key('e');
+  await click(/時報に使う/);
+  assert.deepEqual(
+    await page.evaluate(() => {
+      const ok = saveGame() && loadGame();
+      for (let i = 0; i < 120; i++) update(0.04);
+      const quiet = !life.street.launch.playback;
+      while (time < 70) update(0.04);
+      return [ok, quiet, life.street.launch.playback?.notes, life.street.station, life.street.caption];
+    }),
+    [true, true, '低高低', 1, '潮見埠頭　鐘と汽笛「低高低」']
+  );
+  await key('e');
+  await click('時報から録音を外す');
+  assert.ok(
+    await page.evaluate(
+      () => !life.street.launch.playback && !life.street.launch.broadcast && !!life.street.launch.record
+    )
+  );
+  await key('p');
+  await click(/ラジオ/);
+  await click(/FM で再生/);
+  assert.ok(await page.evaluate(() => mode === 'play' && life.street.launch.playback?.notes === '低高低'));
+  await key('p');
+  await click(/ラジオ/);
+  await click(/夜勤便 AM/);
+  await key('p');
+  assert.ok(await page.evaluate(() => !life.street.launch.playback && life.street.station === 2));
+});
+
+test('作業船は時計で運航し、違う音階にも答える。出港と日付変更で前の合図を引き継がない', async t => {
+  const page = await street(t);
+  const result = await page.evaluate(() => {
+    init(42);
+    play();
+    const at = m => (time = (m - 1060) / 3);
+    const strike = i => {
+      Object.assign(p, { x: pierBells[i].x, y: 1681 });
+      interact();
+      time += 0.3;
+    };
+    at(1260);
+    strike(0);
+    strike(0);
+    strike(1);
+    const response = launchPhrase(launchAt());
+    const wrong = [response.notes, response.match, !!life.street.launch.record];
+    strike(1);
+    strike(1);
+    at(1368);
+    strike(0);
+    const absent = [launchAt().moored, !!life.street.launch.record, launchBoard(launchAt())];
+    at(1440);
+    strike(0);
+    const midnight = [dayNow(), launchAt().moored, life.street.launch.played, launchAt().call];
+    return [wrong, absent, midnight];
+  });
+  assert.deepEqual(result, [
+    ['低低高', false, false],
+    [false, false, '作業船「こよみ」　次の入港 00:00'],
+    [1, true, '低', '低低高']
+  ]);
+});
+
+test('避難中に休憩地点から離れた住民が車道に留まらず自宅へ戻る', async t => {
+  const page = await street(t);
+  assert.deepEqual(
+    await page.evaluate(() => {
+      init(42);
+      play();
+      time = 7914;
+      const a = people.find(a => a.residentId === 'street-53');
+      people = [a];
+      Object.assign(a, { x: 1712, y: 1168, routine: { point: 3, until: time + 25, pose: 'home' } });
+      const edge = lanes.findIndex(l => l.from === 7 && l.to === 6),
+        next = lanes.findIndex(l => l.from === 6 && l.to === 5);
+      const v = Object.assign(vehicle(1910, 1176, Math.PI, 'gray', true), {
+        edge,
+        along: 410,
+        cruise: 104,
+        speed: 0,
+        stopped: 1,
+        yielding: 1,
+        destination: 1
+      });
+      const t = turnPath(v, next);
+      t.u = 0.845;
+      beginTurn(v, t);
+      Object.assign(v, turnPoint(t, t.u));
+      cars = [v];
+      let hit = false;
+      for (let j = 0; j < 92; j++) {
+        time += 0.16;
+        advanceTraffic(v, 0.16);
+        walkPeople(people, 0.16, false);
+        if (footContact(v, a.x, a.y)) hit = true;
+      }
+      return [hit, a.routine.pose, dist(a, { x: 1901, y: 1315 }) < 6, dist(v, { x: 1800, y: 1200 }) > 400];
+    }),
+    [false, 'home', true, true]
+  );
+});
+test('対向車列の間にいる港の仲間が停車中の車の脇を通って歩道へ戻る', async t => {
+  const page = await street(t);
+  assert.deepEqual(
+    await page.evaluate(() => {
+      init(42);
+      play();
+      time = 6160;
+      const actors = people.filter(a => [57, 60].includes(a.id));
+      people = actors;
+      for (const [i, a] of actors.entries())
+        Object.assign(a, { x: i ? 2393.15 : 2402.56, y: i ? 1281.29 : 1294.33, idx: 0, pending: 0 });
+      const edge = lanes.findIndex(l => l.from === 3 && l.to === 7),
+        next = lanes.findIndex(l => l.from === 7 && l.to === 11);
+      const v = Object.assign(vehicle(2376, 1090, Math.PI / 2, 'gray', true), {
+        edge,
+        along: 410,
+        cruise: 98,
+        speed: 0,
+        stopped: 2,
+        yielding: 2,
+        destination: 9
+      });
+      const t = turnPath(v, next);
+      t.u = 0.85387;
+      beginTurn(v, t);
+      Object.assign(v, turnPoint(t, t.u));
+      const o = Object.assign(vehicle(2424, 1310, -Math.PI / 2, 'white', true), {
+        edge: lanes.findIndex(l => l.from === 11 && l.to === 7),
+        along: 410,
+        cruise: 110,
+        speed: 0,
+        stopped: 3,
+        destination: 5
+      });
+      cars = [v, o];
+      let hit = false;
+
+      for (let j = 0; j < 48; j++) {
+        time += 0.16;
+        advanceTraffic(v, 0.16);
+        advanceTraffic(o, 0.16);
+        walkPeople(people, 0.16, false);
+        if (cars.some(c => actors.some(a => footContact(c, a.x, a.y)))) hit = true;
+      }
+      return [hit, actors.length, actors.every(a => a.x > 2490 && !inStreet(a)), v.y > 1680, o.x < 2200];
+    }),
+    [false, 2, true, true, true]
+  );
+});
+test('作業船の合図は無音での表示にも使える。1日8回の寄港で各3組、歩行中の更新間隔に依存しない', async t => {
+  const page = await street(t);
+  const runs = await page.evaluate(() => {
+    init(42);
+    play();
+    Object.assign(p, landing);
+    people = [];
+    let logs = [];
+    harborNote = (pitch, ship) => {
+      if (ship) logs.push(pitch);
+    };
+    const result = [];
+    for (const dt of [0.04, 1 / 60, 0.1, 0.16]) {
+      time = 0;
+      logs = [];
+      for (let i = 0; i < 480 / dt; i++) {
+        time += dt;
+        launchTick(dt);
+      }
+      result.push(logs.join(''));
+    }
+    return result;
+  });
+  const day = ['低高低', '高高低', '低低高', '高低高', '高低低', '低高高', '低高低', '高高低']
+    .map(s => s.repeat(3))
+    .join('');
+  assert.deepEqual(runs, Array(4).fill(day));
+});
+test('鐘と汽笛にはそれぞれ高低と方向があり、音量ゼロと屋内では屋外の音が漏れない', async t => {
+  const page = await street(t);
+  const [lo, hi, ship, highShip, muted, inside] = await page.evaluate(async () => {
+    init(42);
+    play();
+    Object.assign(p, { x: 2650, y: 1687 });
+    async function renderNote(pitch, ship, volume = 0.7) {
+      const ctx = new OfflineAudioContext(2, 48000, 48000);
+      // Offline contexts start suspended. Schedule the real oscillators before rendering.
+      audio = new Proxy(ctx, {
+        get(obj, prop) {
+          if (prop === 'state') return 'running';
+          const value = obj[prop];
+          return typeof value === 'function' ? value.bind(obj) : value;
+        }
+      });
+      soundEnabled = true;
+      masterVolume = volume;
+      harborNote(pitch, ship, landing);
+      const result = await ctx.startRendering();
+      const left = result.getChannelData(0),
+        right = result.getChannelData(1);
+      let l = 0,
+        r = 0,
+        peaks = 0;
+      for (let i = 1; i < 9600; i++) {
+        l += left[i] ** 2;
+        r += right[i] ** 2;
+        if (right[i] > 0 && right[i - 1] <= 0) peaks++;
+      }
+      return { l, r, peaks };
+    }
+    const rows = [
+      await renderNote('低', false),
+      await renderNote('高', false),
+      await renderNote('低', true),
+      await renderNote('高', true),
+      await renderNote('高', true, 0)
+    ];
+    scene = interior(facilities[0]);
+    return [...rows, await renderNote('高', true)];
+  });
+  for (const o of [lo, hi, ship, highShip]) assert.ok(o.r > o.l && o.l > 0);
+  assert.ok(ship.peaks < highShip.peaks && highShip.peaks < lo.peaks && lo.peaks < hi.peaks);
+  assert.equal(muted.l + muted.r + inside.l + inside.r, 0);
+});
+
+test('検数員が向かい合う車の間から斜めに抜けて埠頭へ戻れる', async t => {
+  const page = await street(t);
+  assert.deepEqual(
+    await page.evaluate(() => {
+      init(42);
+      play();
+      time = 4091;
+      const a = people.find(a => a.residentId === 'street-57');
+      people = [a];
+      Object.assign(a, { x: 2391.328, y: 1280.116, idx: 2, routine: { point: 3, until: 0, pose: 'walk' } });
+      const edge = lanes.findIndex(l => l.from === 6 && l.to === 7),
+        next = lanes.findIndex(l => l.from === 7 && l.to === 11);
+      const v = Object.assign(vehicle(2290, 1224, 0, 'gray', true), {
+        edge,
+        along: 410,
+        cruise: 108,
+        speed: 0,
+        stopped: 2,
+        yielding: 2,
+        destination: 11
+      });
+      const t = turnPath(v, next);
+      t.u = 0.81283;
+      beginTurn(v, t);
+      Object.assign(v, turnPoint(t, t.u), { dir: 1.163 });
+      const o = Object.assign(vehicle(2424, 1310, -Math.PI / 2, 'white', true), {
+        edge: lanes.findIndex(l => l.from === 11 && l.to === 7),
+        along: 410,
+        cruise: 110,
+        speed: 0,
+        stopped: 3,
+        destination: 3
+      });
+      cars = [v, o];
+      let hit = false;
+      for (let j = 0; j < 42; j++) {
+        time += 0.16;
+        advanceTraffic(v, 0.16);
+        advanceTraffic(o, 0.16);
+        walkPeople(people, 0.16, false);
+        if (cars.some(c => footContact(c, a.x, a.y))) hit = true;
+      }
+      return [hit, v.y > 1550, o.y < 1050, a.x > 2490 && !inStreet(a)];
+    }),
+    [false, true, true, true]
+  );
+});
+
+test('横長と縦長のタッチ画面で消音のまま両方の鐘を鳴らす。文字と操作、そばのベンチ・組合は共存する', async t => {
+  const page = await street(t, { touch: true });
+  for (const [width, height] of [
+    [375, 667],
+    [667, 375]
+  ]) {
+    await page.setViewportSize({ width, height });
+    await page.evaluate(() => {
+      init(42);
+      play();
+      resize();
+      soundEnabled = false;
+      time = 6;
+      Object.assign(p, { x: 2748, y: 1686 });
+    });
+    const tick = n =>
+      page.evaluate(n => {
+        for (let i = 0; i < n; i++) update(0.04);
+        updateUI();
+        render();
+      }, n);
+    await tick(40);
+    const prompt = page.locator('#prompt');
+    assert.match(await prompt.innerText(), /船 低高低/);
+    for (const k of ['', 'd', 'a']) {
+      if (k) {
+        await page.keyboard.down(k);
+        await tick(17);
+        await page.keyboard.up(k);
+      }
+      const e = page.locator('#prompt [data-action=e]');
+      assert.match(await e.innerText(), k === 'd' ? /右の鐘/ : /左の鐘/);
+      await e.tap();
+      await tick(7);
+    }
+    assert.match(await prompt.innerText(), /汽笛と合奏/);
+    assert.deepEqual(
+      await page.evaluate(() => {
+        const pads = [...document.querySelectorAll('#touch > div')].map(el => el.getBoundingClientRect());
+        const hidden = voiceBoxes().some(b =>
+          pads.some(
+            r =>
+              b.x + b.width / 2 > r.left &&
+              b.x - b.width / 2 < r.right &&
+              b.y + b.height / 2 > r.top &&
+              b.y - b.height / 2 < r.bottom
+          )
+        );
+        const choices = (x, y) => {
+          Object.assign(p, { x, y });
+          return availableActions().map(o => (o.kind === 'street' ? o.object.kind : o.kind));
+        };
+        return [
+          hidden,
+          life.street.launch.record,
+          choices(2700, 1706).includes('ganghq'),
+          choices(2708, 1682).includes('bench'),
+          choices(2798, 1687).includes('plaque')
+        ];
+      }),
+      [false, '低高低', true, true, true]
+    );
+  }
+});
+
+test('一緒に鐘を鳴らした仲間は再会時に覚えている。同行者が離れた時と別の便の繰り返しを区別する', async t => {
+  const page = await street(t);
+  assert.deepEqual(
+    await page.evaluate(() => {
+      init(42);
+      play();
+      const a = people.find(o => o.residentId === 'street-1');
+      const r = life.residents[a.residentId];
+      Object.assign(r, { contact: true, met: 2, friend: 18 });
+      inviteResident(a);
+      const answer = () => {
+        for (const pitch of launchAt().call) {
+          Object.assign(p, { x: pitch === '低' ? 2748 : 2848, y: 1684 });
+          interact();
+          time += 0.3;
+        }
+      };
+      time = 8;
+      answer();
+      const distant = !r.shared?.launch;
+      time = 68;
+      Object.assign(a, { x: 2795, y: 1684 });
+      answer();
+      answer();
+      const saved = saveGame() && loadGame();
+      const actual = life.residents[a.residentId];
+      return [
+        distant,
+        saved,
+        actual.memories.filter(m => m.text === '埠頭の鐘で船に返事をした').length,
+        recallOuting(actual, companion())?.includes('汽笛')
+      ];
+    }),
+    [true, true, 1, true]
+  );
+});

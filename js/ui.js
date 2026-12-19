@@ -46,6 +46,7 @@ function streetPrompts() {
     note = kiteReadout(touch);
     add('e', p.kite.snagged ? '手を離す' : '返す', p.kite);
   } else {
+    note = launchReadout();
     const a = !p.seat && actionNear(),
       person = nearResident(),
       car = !p.seat && nearCar();
