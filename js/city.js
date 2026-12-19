@@ -1,8 +1,8 @@
 'use strict';
 
-const onInit = [initWorld, cityInit, careerInit, lifeInit, empInit, progress, districtInit];
+const onInit = [initWorld, cityInit, careerInit, lifeInit, empInit, progress, districtInit, initStreet];
 
-const onLoad = [restoreWorld, empLoad, restoreProgress, districtInit];
+const onLoad = [restoreWorld, empLoad, restoreProgress, districtInit, initStreet];
 
 const onUpdate = [
   tickImpact,
@@ -15,16 +15,19 @@ const onUpdate = [
   trafficTick,
   pedestrianTick,
   updateWorld,
-  visitDistrict
+  streetTick,
+  phoneTick,
+  visitDistrict,
+  flagNearPlaces
 ];
 
 const onRender = [renderWorld, renderImpact];
 
-const onKey = [handleEnterpriseKey, handleLifeKey, handleGameKey];
+const onKey = [phoneKey, streetKey, handleEnterpriseKey, handleLifeKey, handleGameKey];
 
 const onActionNear = [careerOptions, worldOptions];
 
-const onInteract = [handleLifeAction, handleWorldAction];
+const onInteract = [streetAction, handleLifeAction, handleWorldAction];
 
 const onCareerHire = [recordHire, syncOwnerStaff];
 
@@ -73,6 +76,7 @@ function advancePassive(seconds) {
     tickEventQueue();
     trafficTick(dt);
     pedestrianTick(dt);
+    streetTick(dt);
     if (mode === 'dead') break;
   }
 }
@@ -89,22 +93,25 @@ function play() {
   if (mode === 'dead') respawn();
   mode = 'play';
   $('overlay').classList.add('hidden');
+  $('overlay').classList.remove('welcome');
+  $('reset').hidden = false;
   updateUI();
 }
 
 function pause() {
   if (mode === 'play') {
     mode = 'pause';
-    keys.clear();
-    mouse.down = false;
+    clearControls();
     showOverlay('PAUSED', 'PAUSED.', '街の時間を停止しています。', '再開');
   } else if (mode === 'pause') play();
 }
 
+readPreferences();
 init();
 
 if (loadGame()) {
-  $('start').textContent = 'セーブから再開';
+  $('start').textContent = '続きから';
+  $('reset').hidden = false;
   $('otext').textContent = '街の時間と進行状況を復元しました。';
 }
 
@@ -115,6 +122,8 @@ function frame(t) {
   last = t;
   if (mode === 'play') update(dt);
   else if (mode === 'jail') jailTick(dt);
+  if (cabinet) tickCabinet();
+  updateSound();
   render(dt);
   requestAnimationFrame(frame);
 }

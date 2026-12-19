@@ -81,10 +81,10 @@ function cityOutdoorFree(x, y, r = 15) {
   );
 }
 
-function cityLog(s, bad = false) {
-  eventLog.unshift({ s, t: time });
+function cityLog(s, bad = false, broadcast = true, eventId) {
+  eventLog.unshift({ s, t: time, eventId });
   eventLog = eventLog.slice(0, 6);
-  feed(s, bad);
+  if (broadcast || hudFull) feed(s, bad);
 }
 
 function nextEventType() {
@@ -105,19 +105,24 @@ function spawnCityEvent(type = nextEventType(), blockIndex = null) {
   if (war8 && (time - q8.lastWar < 190 || (q8.warDay === dayNow() && q8.warCount >= 1))) return null;
   let t = eventTypes.find(t => t.id === type);
   if (!t || cityEvents.length >= 3) return null;
-  let pos = scene ? scene.b.door : p;
-  let candidates = blocks
+  // Local demand and safety influence the site, independently of the player's camera.
+  const candidates = blocks
     .map((b, i) => ({ b, i, q: cityPoint(b) }))
-    .filter(o => !cityEvents.some(e => e.block === o.i) && dist(o.q, pos) > 190 && dist(o.q, pos) < 1400);
-  if (!candidates.length)
-    candidates = blocks
-      .map((b, i) => ({ b, i, q: cityPoint(b) }))
-      .filter(o => !cityEvents.some(e => e.block === o.i));
-  candidates.sort((a, b) => dist(a.q, pos) - dist(b.q, pos));
-  let loc =
-    blockIndex === null
-      ? choose(candidates.slice(0, Math.min(5, candidates.length)))
-      : { b: blocks[blockIndex], i: blockIndex, q: cityPoint(blocks[blockIndex]) };
+    .filter(o => !cityEvents.some(e => e.block === o.i));
+  let loc = candidates.find(o => o.i === blockIndex);
+  if (blockIndex === null) {
+    const weights = candidates.map(({ i }) => {
+      const d = life.districts[i];
+      if (war8 || type === 'robbery') return 110 - d.safety;
+      if (type === 'breakdown') return trafficWeight(i);
+      return 30 + d.trade;
+    });
+    let draw = rand(
+      0,
+      weights.reduce((a, b) => a + b, 0)
+    );
+    loc = candidates.find((o, i) => (draw -= weights[i]) <= 0);
+  }
   if (!loc || cityEvents.some(e => e.block === loc.i)) return null;
   // Never create a breakdown on top of approaching traffic. Reuse a recovered local car.
   let stranded, breakdownPoint;
@@ -147,7 +152,7 @@ function spawnCityEvent(type = nextEventType(), blockIndex = null) {
     officers: false
   };
   cityEvents.push(e);
-  life.incidents.unshift({ day: dayNow(), i: e.block, label: e.name });
+  life.incidents.unshift({ id: e.id, day: dayNow(), i: e.block, label: e.name });
   life.incidents.length = Math.min(20, life.incidents.length);
   eventStats.byType ??= {};
   eventStats.byType[type] = (eventStats.byType[type] || 0) + 1;
@@ -176,7 +181,7 @@ function spawnCityEvent(type = nextEventType(), blockIndex = null) {
     }
     e.reward = 180;
     e.warmup = 18;
-    cityLog(t.name + '：' + gangs[e.attacker].short + ' vs ' + gangs[e.defender].short, true);
+    cityLog(t.name + '：' + gangs[e.attacker].short + ' vs ' + gangs[e.defender].short, true, false, e.id);
   } else if (type === 'robbery') {
     e.victim = cityActor(q(-25), -1, 'victim', e);
     e.thief = cityActor(q(45), -1, 'thief', e);
@@ -184,7 +189,7 @@ function spawnCityEvent(type = nextEventType(), blockIndex = null) {
     e.thief.idx = 1;
     e.stage = 'chase';
     e.reward = 100;
-    cityLog('ひったくり発生：被害者を助けられます');
+    cityLog('ひったくり発生：被害者を助けられます', false, false, e.id);
   } else if (type === 'breakdown') {
     e.vehicle = stranded;
     if (!e.vehicle) {
@@ -197,17 +202,17 @@ function spawnCityEvent(type = nextEventType(), blockIndex = null) {
     e.vehicle.eventLocked = true;
     e.victim = cityActor(q(-18), -1, 'victim', e);
     e.reward = 75;
-    cityLog('故障車：立ち往生している運転手がいます');
+    cityLog('故障車：立ち往生している運転手がいます', false, false, e.id);
   } else if (type === 'aid') {
     e.victim = cityActor(q(0), -1, 'injured', e);
     e.victim.hp = 18;
     e.reward = 90;
-    cityLog('救護要請：負傷者がいます');
+    cityLog('救護要請：負傷者がいます', false, false, e.id);
   } else {
     e.victim = cityActor(q(165), -1, 'victim', e);
     e.stage = 'pickup';
     e.reward = 65;
-    cityLog('落とし物：持ち主に届けられます');
+    cityLog('落とし物：持ち主に届けられます', false, false, e.id);
   }
   return e;
 }
@@ -221,7 +226,9 @@ function finishCityEvent(e, success, reason, winner = null) {
   let paid = 0;
   if (success) {
     eventStats.resolved++;
-    if (winner === null) {
+    if (e.community) {
+      eventStats.community = (eventStats.community || 0) + 1;
+    } else if (winner === null) {
       eventStats.helped++;
       paid = e.reward;
     } else {
@@ -246,10 +253,23 @@ function finishCityEvent(e, success, reason, winner = null) {
   if (paid) {
     cash += paid;
     stats.earned += paid;
-    cityLog(reason + ' / +$' + paid);
+    cityLog(reason + ' / +$' + paid, false, true, e.id);
     tone('pickup');
-  } else cityLog(reason, !success);
+  } else cityLog(reason, !success, dist(position(), e) < 260 || e.block === blockId(position()), e.id);
+  const report = life.incidents.find(n => n.id === e.id);
+  if (report) report.outcome = reason;
+  else {
+    // A v0.11 incident may have no linked article.
+    life.incidents.unshift({ id: e.id, day: dayNow(), i: e.block, label: e.name, outcome: reason });
+    life.incidents.length = Math.min(20, life.incidents.length);
+  }
+  if (success && e.dispatch?.caller) remember(e.dispatch.caller, '通報した現場に助けが来た');
+  if (e.dispatch?.byPlayer) messageFrom('街の連絡窓口', quarterAt(e.block).name + '　' + reason);
+  for (const a of people) {
+    if (a.attention?.event === e.id) a.attention = null;
+  }
   for (let a of e.actors) {
+    a.working = false;
     a.onBoard = false;
     a.retireAt = time + (a.dead ? 16 : 5);
     a.cityKind = 'retiring';
@@ -263,8 +283,11 @@ function finishCityEvent(e, success, reason, winner = null) {
 }
 
 function eventPosition(e) {
-  if (e.type === 'robbery') return e.stage === 'chase' ? e.thief : e.victim;
-  if (e.type === 'cargo' && e.stage === 'return') return e.victim;
+  if (e.stage === 'pickup') return e.item || e;
+  if (e.stage === 'courier') return e.courier;
+  if (e.stage === 'transport' && shift?.eventId === e.id) return shift.vehicle;
+  if (e.stage === 'chase') return e.thief;
+  if (e.stage === 'return') return e.victim;
   return e;
 }
 
@@ -272,8 +295,10 @@ function cityOptions() {
   if (scene || p.car) return [];
   let opts = [];
   for (let e of cityEvents) {
-    if (e.type === 'clash' || e.type === 'raid') continue;
-    if (e.type === 'robbery') {
+    if (!e.victim || e.victim.dead || e.stage === 'courier' || e.stage === 'transport') continue;
+    if (e.stage === 'pickup') {
+      opts.push({ ...eventPosition(e), kind: 'cityevent', ref: e, label: '落とし物を拾う' });
+    } else if (e.type === 'robbery') {
       if (e.stage === 'chase')
         opts.push({
           x: e.thief.x,
@@ -287,13 +312,7 @@ function cityOptions() {
       opts.push({ ...e.victim, kind: 'cityevent', ref: e, label: '故障車を応急修理する' });
     else if (e.type === 'aid')
       opts.push({ ...e.victim, kind: 'cityevent', ref: e, label: '負傷者を救護する' });
-    else
-      opts.push({
-        ...eventPosition(e),
-        kind: 'cityevent',
-        ref: e,
-        label: e.stage === 'pickup' ? '落とし物を拾う' : '持ち主に返す'
-      });
+    else opts.push({ ...e.victim, kind: 'cityevent', ref: e, label: '持ち主に返す' });
   }
   return opts;
 }
@@ -307,12 +326,12 @@ function cityInteract(e) {
     cityLog('荷物を回収。被害者の元へ戻ろう');
     return;
   }
-  if (e.type === 'cargo' && e.stage === 'pickup') {
+  if (e.stage === 'pickup') {
     e.stage = 'return';
     cityLog('落とし物を回収。持ち主の元へ');
     return;
   }
-  if (e.stage === 'transport') return;
+  if (e.stage === 'transport' || e.stage === 'courier') return;
   if (e.type === 'aid') e.victim.hp = 65;
   finishCityEvent(e, true, e.name + '：解決');
 }
@@ -345,8 +364,9 @@ function cityPlayerHit(a, n) {
 function cityShoot(a, target, indoors = false) {
   let dir = ang(a, target) + rand(-0.07, 0.07);
   eventShots.push({
-    x: a.x + Math.cos(dir) * 16,
-    y: a.y + Math.sin(dir) * 16,
+    x: a.x,
+    y: a.y,
+    muzzle: 16 / 720,
     px: a.x,
     py: a.y,
     vx: Math.cos(dir) * 720,
@@ -384,6 +404,26 @@ function citySteer(a, q, s, dt, smart = false) {
   if (cityOutdoorFree(a.x + dx, a.y, a.r)) a.x += dx;
   if (cityOutdoorFree(a.x, a.y + dy, a.r)) a.y += dy;
   a.step += s * dt;
+}
+
+function hitEventActor(b, inside) {
+  const a = people.find(
+    a =>
+      !a.dead &&
+      !a.onBoard &&
+      a !== b.source &&
+      dist(a, b) < a.r + 1 &&
+      !(a.faction >= 0 && a.faction === b.source.faction) &&
+      !(a.cityKind === 'officer' && b.source.cityKind === 'officer')
+  );
+  if (a) {
+    hurt(a, b.damage, false);
+    return true;
+  }
+  if (inside || (member >= 0 && b.source.faction === member && !(b.source.angryUntil > time))) return false;
+  if (dist(p, b) >= (p.car ? 23 : p.r)) return false;
+  hurt(p, b.damage);
+  return true;
 }
 
 function cityUpdate(dt) {
@@ -443,15 +483,15 @@ function cityUpdate(dt) {
                 (e.attacker === member || e.defender === member))))) &&
         dist(a, p) < 340;
       if (hostile && (!target || dist(a, p) < dist(a, target))) target = p;
+      if (!target && a.alertUntil) {
+        a.alertUntil = 0;
+        a.sight = false;
+        a.flank = null;
+      }
       if (target) {
-        let d = dist(a, target);
-        if (d > 155 || !los(a, target)) citySteer(a, target, 87, dt, true);
-        else {
-          a.dir = ang(a, target);
-          if (a.cool <= 0) {
-            a.cool = rand(0.65, 1.35);
-            cityShoot(a, target, !!inside);
-          }
+        if (lineUpAttack(a, target, 155, 87, dt)) {
+          a.cool = rand(0.65, 1.35);
+          cityShoot(a, target, !!inside);
         }
       } else if (a.route) {
         let q = a.route[a.idx];
@@ -462,46 +502,15 @@ function cityUpdate(dt) {
         citySteer(a, q, 50, dt, true);
       }
     }
-    for (let b of eventShots) {
-      b.life -= dt;
-      if (b.life <= 0) continue;
-      b.px = b.x;
-      b.py = b.y;
-      let n = Math.max(1, Math.ceil((Math.hypot(b.vx, b.vy) * dt) / 6));
-      for (let i = 0; i < n; i++) {
-        b.x += (b.vx * dt) / n;
-        b.y += (b.vy * dt) / n;
-        if (!cityOutdoorFree(b.x, b.y, 1)) {
-          b.life = 0;
-          break;
-        }
-        let a = people.find(
-          a =>
-            !a.dead &&
-            !a.onBoard &&
-            a !== b.source &&
-            dist(a, b) < a.r + 1 &&
-            !(a.faction >= 0 && a.faction === b.source.faction) &&
-            !(a.cityKind === 'officer' && b.source.cityKind === 'officer')
-        );
-        if (a) {
-          hurt(a, b.damage, false);
-          b.life = 0;
-          break;
-        }
-        if (
-          !inside &&
-          !(member >= 0 && b.source.faction === member && !(b.source.angryUntil > time)) &&
-          dist(p, b) < (p.car ? 23 : p.r)
-        ) {
-          hurt(p, b.damage);
-          b.life = 0;
-          break;
-        }
-      }
-    }
+    for (const b of eventShots) advanceShot(b, dt, hitEventActor, inside);
     eventShots = eventShots.filter(b => b.life > 0);
     for (let e of [...cityEvents]) {
+      // The scene deadline is for pickup. A loaded patient travels on the medic's shift clock.
+      if (e.stage === 'transport' && shift?.eventId === e.id && !e.victim.dead) {
+        e.victim.x = shift.vehicle.x;
+        e.victim.y = shift.vehicle.y;
+        continue;
+      }
       e.remaining -= dt;
       if (e.warmup > 0) e.warmup = Math.max(0, e.warmup - dt);
       if (e.type === 'raid' || e.type === 'clash') {
@@ -529,10 +538,10 @@ function cityUpdate(dt) {
       } else if (e.victim?.dead || e.vehicle?.dead) {
         finishCityEvent(e, false, e.name + '：救援できなかった');
       } else if (e.type === 'robbery' && e.stage === 'chase' && e.thief.dead) {
-        e.stage = 'return';
+        dropParcel(e, e.thief);
       } else if (e.remaining <= 0) {
         finishCityEvent(e, false, e.name + '：現場は解散した');
-      }
+      } else respondToIncident(e, dt);
     }
     people = people.filter(a => !a.retireAt || time < a.retireAt);
     if (eventClock > 12) {

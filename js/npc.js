@@ -34,7 +34,8 @@ function steer(a, b, s, dt, smart = false) {
   let q = b;
   if (smart) {
     a.pathT -= dt;
-    if (los(a, b)) {
+    // Seeing a doorway past the corner does not mean shoulders fit there.
+    if (los(a, b, scene ? 2 : a.r)) {
       a.path = [];
     } else {
       if (a.pathT <= 0 || !a.path.length) {
@@ -48,8 +49,27 @@ function steer(a, b, s, dt, smart = false) {
   let d = dist(a, q);
   if (d < 3) return;
   a.dir = ang(a, q);
-  move(a, Math.cos(a.dir) * Math.min(d, s * dt), Math.sin(a.dir) * Math.min(d, s * dt));
-  a.step += s * dt;
+  const length = Math.min(d, s * dt);
+  const dx = Math.cos(a.dir) * length,
+    dy = Math.sin(a.dir) * length;
+  if (waitForPass(a, dx, dy)) return true;
+  const hit = move(a, dx, dy);
+  a.step += length;
+  return hit;
+}
+
+// After a fright or a detour to help someone, the next pavement corner can be behind a wall.
+// Only search on contact. Regular sidewalk movement never needs a grid search.
+function returnToRoute(a, goal, dt) {
+  if (a.detour) {
+    while (a.detour.length && dist(a, a.detour[0]) < 6) a.detour.shift();
+    if (!a.detour.length || dist(a, a.detour[0]) > 70) a.detour = null;
+  }
+  const hit = steer(a, a.detour?.[0] || passRestArea(a, goal), 54, dt);
+  if (hit && !(a.retryRouteAt > time)) {
+    a.detour = !scene && inStreet(a) ? streetRoute(a, goal, null, true) : findPath(a, goal);
+    a.retryRouteAt = time + 1;
+  }
 }
 
 function freePoint() {
@@ -92,13 +112,38 @@ function remember(id, text, delta = 0) {
   r.memories = r.memories.slice(0, 5);
 }
 
-function nearResident() {
+function canTalkTo(a) {
+  if (!a.residentId || a.dead || a.onBoard || a.panic) return false;
+  if (dist(p, a) < 65 || tableNeighbor()?.guest === a) return true;
+  // The customer and the clerk must face the same counter.
   return (
-    !p.car &&
-    nearest(
-      worldPeople().filter(a => a.residentId && !a.dead && a.panic <= 0),
-      65
+    scene &&
+    a.role === 'clerk' &&
+    !a.offDuty &&
+    scene.solids.some(
+      c =>
+        c.type === 'counter' &&
+        a.x >= c.x &&
+        a.x <= c.x + c.w &&
+        a.y <= c.y &&
+        a.y >= c.y - 40 &&
+        p.x >= c.x &&
+        p.x <= c.x + c.w &&
+        p.y >= c.y + c.h &&
+        p.y < c.y + c.h + 60
     )
+  );
+}
+
+function nearResident() {
+  if (p.car) return null;
+  const neighbor = tableNeighbor();
+  if (neighbor) return neighbor.guest;
+  const nearby = worldPeople().filter(canTalkTo);
+  return (
+    nearby.find(a => a.role === 'clerk' && !a.offDuty) ||
+    nearest(nearby.filter(a => a.chat && los(p, a))) ||
+    nearest(nearby)
   );
 }
 
@@ -155,6 +200,7 @@ function hurt(a, n, byPlayer = false) {
     staffScene = alive && a.enterpriseStaff ? scene : null;
   if (byPlayer && record && alive)
     remember(record, accident ? '交通事故に遭った' : 'あなたから攻撃された', -35);
+  if (a.chat) endChat(a);
   applyActorDamage(a, n, byPlayer);
   if (alive && a.dead && record && life.residents[record]) {
     life.residents[record].dead = true;
@@ -179,23 +225,64 @@ function hurt(a, n, byPlayer = false) {
 }
 
 function pedestrianTick(elapsed) {
+  dinerTick(elapsed);
   const inside = scene;
   try {
+    if (life.company?.leaving != null) leaveWork(elapsed);
     scene = null;
-    walkPeople(people, elapsed, !!inside);
+    updateRide();
+    if (shift?.bus) followBus(shift);
+    walkPeople(people, elapsed, inside?.b.door);
+    streetEncounters();
     if (inside) {
       scene = inside;
+      shopFloor();
       walkPeople(inside.people, elapsed, false);
     }
   } finally {
     scene = inside;
   }
 }
+// A walker already on the pavement should never dodge across the driver's path.
+// Predict along the direction of travel, including reversing and handbrake slides.
+function giveWay(a, v, dt) {
+  const speed = Math.abs(v.speed);
+  if (speed <= 40 || dist(a, v) > 48 + speed * 0.42) return false;
+  const heading = v.travelDir ?? v.dir;
+  const dx = Math.cos(heading) * Math.sign(v.speed),
+    dy = Math.sin(heading) * Math.sign(v.speed);
+  const forward = (a.x - v.x) * dx + (a.y - v.y) * dy;
+  const lateral = (a.y - v.y) * dx - (a.x - v.x) * dy;
+  const clearance = 12 + a.r + 25 * Math.abs(Math.sin(heading - v.dir));
+  if (forward < -34 || forward > 34 + speed * 0.42 || Math.abs(lateral) > clearance + 3) return false;
+  const side = Math.sign(lateral) || Math.sign(Math.sin(a.dir) * dx - Math.cos(a.dir) * dy) || 1;
+  const step = Math.min(108 * dt, clearance + 7 - Math.abs(lateral));
+  const q = { x: a.x - dy * side * step, y: a.y + dx * side * step };
+  if (a.chat) endChat(a);
+  if (!blocked(q.x, q.y, a.r) && !firstCover(a, q, v, footRadius)) {
+    a.dir = ang(a, q);
+    a.step += step;
+    a.x = q.x;
+    a.y = q.y;
+  } else a.dir = ang(a, v);
+  if (speed > 105 && forward > 25 && Math.abs(lateral) < clearance && !(a.closeCall > time)) {
+    a.closeCall = time + 12;
+    if (!(a.speech?.until > time))
+      talkBubble(a, ['危ない！', 'ちょっと、見てよ！', 'うわっ！'][a.id % 3], 1.5);
+  }
+  return true;
+}
+
 function walkPeople(list, elapsed, outside) {
   for (let a of list) {
-    if (a.dead || a.cityKind) continue;
+    if (a.dead || a.cityKind || a.onBoard) continue;
     a.pending = (a.pending || 0) + elapsed;
-    if (a.pending < 0.22 && (outside || dist(a, p) > 680)) continue;
+    if (
+      a.pending < 0.22 &&
+      (!life.company || a.residentId !== life.company.id) &&
+      (outside || dist(a, p) > 680)
+    )
+      continue;
     const dt = a.pending;
     a.pending = 0;
     a.cool -= dt;
@@ -206,15 +293,10 @@ function walkPeople(list, elapsed, outside) {
         a.state = 'leave';
         continue;
       }
-      let d = dist(a, p);
-      if (d > 165 || !los(a, p)) steer(a, p, 140 + 10 * wanted, dt, true);
-      else {
-        a.dir = ang(a, p);
-        if (a.cool < 0) {
-          a.cool = rand(0.8, 1.4);
-          fire(a, a.dir, 'cop', 12 + wanted, 0.12);
-          tone('shot');
-        }
+      if (lineUpAttack(a, p, 165, 140 + 10 * wanted, dt)) {
+        a.cool = rand(0.8, 1.4);
+        fire(a, a.dir, 'cop', 12 + wanted, 0.12);
+        tone('shot');
       }
       continue;
     }
@@ -235,26 +317,26 @@ function walkPeople(list, elapsed, outside) {
       a.target = null;
       a.fearPoint = null;
     }
-    if (a.role === 'clerk') continue;
-    if (
-      !scene &&
-      p.car &&
-      Math.abs(p.car.speed) > 40 &&
-      dist(a, p.car) < 115 &&
-      Math.abs(wrap(ang(p.car, a) - p.car.dir)) < 0.65
-    ) {
-      let dir = ang(p.car, a),
-        q = { x: a.x + Math.cos(dir + Math.PI / 2) * 55, y: a.y + Math.sin(dir + Math.PI / 2) * 55 };
-      if (!blocked(q.x, q.y, a.r)) steer(a, q, 105, dt);
+    if (a.role === 'clerk' || a.dining) continue;
+    if (scene && customerStep(a, dt)) continue;
+    if (!scene && p.car && giveWay(a, p.car, dt)) continue;
+    if (a.lookUntil > time) continue;
+    if (!scene && (companyStep(a, dt, outside) || reactionStep(a, dt))) continue;
+    if (!scene && a.commute && walkFromStop(a, dt)) continue;
+    if (!scene && waitingForBus(a)) {
+      busWalk(a, dt);
       continue;
     }
+    if (!scene && (fairStep(a, dt) || clubStep(a, dt) || showStep(a, dt))) continue;
+    if (a.chat || routineStep(a, dt)) continue;
     if (a.route) {
       let q = a.route[a.idx];
       if (dist(a, q) < 12) {
-        a.idx = (a.idx + 1) % a.route.length;
+        a.detour = null;
+        a.idx = (a.idx + (a.reverseRoute ? a.route.length - 1 : 1)) % a.route.length;
         q = a.route[a.idx];
       }
-      steer(a, q, 54, dt);
+      returnToRoute(a, q, dt);
     } else {
       a.wait -= dt;
       if (!a.target || dist(a, a.target) < 15 || a.wait < 0) {

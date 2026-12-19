@@ -66,7 +66,7 @@ function visitDistrict() {
   const i = blockId(position());
   if (life.visits.includes(i)) return;
   life.visits.push(i);
-  if (life.visits.length > 1) {
+  if (life.visits.length > 1 && hudFull) {
     feed(areaName(i) + ' / ' + districts[i % 5].special + ' [B]');
     tone('discover');
   }
@@ -120,7 +120,13 @@ function resolveOffer(o, accept) {
     (o.kind === 'peace' && member !== o.subject)
   )
     accept = false;
-  if (accept && o.cost && !pay(o.cost)) return;
+  if (o.kind === 'friend' && r && renewalPlan(r.block)) {
+    clearRenewalOffers(r.block);
+    return;
+  }
+  if (accept && o.kind === 'friend') {
+    if (!beginRenewal(r.block, o.cost)) return;
+  } else if (accept && o.cost && !pay(o.cost)) return;
   life.offers = life.offers.filter(x => x !== o);
   life.cooldowns[o.key] = dayNow() + 5;
   let result = '見送り';
@@ -142,14 +148,15 @@ function resolveOffer(o, accept) {
     empRemove(a);
     cash = balance + amount;
     buyer.sites.push(a.i);
+    if (scene?.b === facilities[a.i]) frontDesk();
     buyer.capital -= amount;
     result = buyer.name + ' に譲渡 +$' + amount;
   } else if (o.kind === 'friend' && r && !r.dead) {
     remember(o.subject, accept ? '商店街の相談に応じた' : '相談を見送った', accept ? 14 : -4);
     if (accept) {
-      life.projects.push({ i: r.block, day: dayNow() + 2 });
-      life.contacts[territory[r.block]]++;
-      result = '復興計画と地元の紹介を獲得';
+      result = creditIntroduction(r, territory[r.block])
+        ? '復興計画と地元の紹介を獲得'
+        : '商店街の復興計画に協力';
     }
   } else if (o.kind === 'peace' && accept) {
     life.truceUntil = dayNow() + 3;
@@ -168,12 +175,9 @@ function resolveOffer(o, accept) {
   feed(result);
 }
 function strategyDay(day) {
+  stockMotorRow();
   for (const o of [...life.offers]) if (o.due <= day) resolveOffer(o, false);
-  for (const plan of life.projects.filter(p => p.day <= day)) {
-    districtImpact(plan.i, 12, 16);
-    empLog(areaName(plan.i) + ' 復興工事が完了');
-  }
-  life.projects = life.projects.filter(p => p.day > day);
+  finishRenewals(day);
   for (const [i, d] of life.districts.entries()) {
     d.outlook = Math.round(rand(-6, 6));
     d.stock = Math.min(100, d.stock + 15);
@@ -201,14 +205,18 @@ function strategyDay(day) {
       );
   }
   const friend = Object.entries(life.residents).find(
-    ([, r]) => r.met && r.friend >= 10 && !r.dead && life.districts[r.block].trade < 90
+    ([, r]) =>
+      r.met && r.friend >= 10 && !r.dead && !renewalPlan(r.block) && life.districts[r.block].trade < 90
   );
   if (friend)
     offer(
       'friend',
       friend[0],
       friend[1].name + ' の相談',
-      areaName(friend[1].block) + ' の復興を支援。2日後に景気と治安が回復する。',
+      areaName(friend[1].block) +
+        ' で「' +
+        restAreaName(friend[1].block) +
+        '」の工事を支援。2日後に景気と治安が回復する。',
       '商店街を支援',
       85
     );
@@ -240,22 +248,8 @@ function renderDistricts(head, text, btn) {
   head(areaName(here) + ' ・ ' + profile.industry);
   text('賃金指数 ' + profile.wage + ' / 物価 ' + profile.price + ' / 交通速度 ' + profile.traffic + '%');
   text('現地情報 ・ ' + profile.special);
-  if (here % 5 === 3) {
-    btn(
-      '中古車を購入 $320 / HP 72・燃料60%',
-      () => {
-        const q = cityPoint(blocks[here]);
-        if (!cars.some(v => dist(v, q) < 52) && pay(320)) {
-          const v = vehicle(q.x, q.y, 0, choose(carColors));
-          Object.assign(v, { hp: 72, fuel: 60, owned: true, owner: 'player' });
-          cars.push(v);
-          waypoint = q;
-          life.usedDay = dayNow();
-          empLog('中古車の引き渡し場所を地図に表示');
-        }
-      },
-      cash < 320 || life.usedDay === dayNow() || cars.some(v => dist(v, cityPoint(blocks[here])) < 52)
-    );
+  if (lotByBlock.has(here)) {
+    districtCars(here, text, btn);
   } else if (here % 5 !== 1) {
     const price = localPrice(16, here);
     btn(
@@ -283,19 +277,20 @@ function renderDistricts(head, text, btn) {
         d.history.map(v => v.safety).join(' → ')
     );
     text('需要 ' + demandIndex(i, dayNow()) + ' / 明日の予測 ' + demandIndex(i, dayNow() + 1) + ' ±6');
-    const project = life.projects.find(p => p.i === i);
-    if (project) text('復興予定 D' + (project.day + 1));
-    else if (emp.assets.length >= 2 || gangLevelSafe() >= 2)
+    renewalGuide(i, btn, empClose);
+    if (!renewalPlan(i) && (emp.assets.length >= 2 || gangLevelSafe() >= 2))
       btn(
-        '復興を支援 $180 / 2日後に治安+12・景気+16',
-        () => {
-          if (pay(180)) life.projects.push({ i, day: dayNow() + 2 });
-        },
+        (renewalSite(i) ? '再整備を支援' : '復興を支援') +
+          ' $180　' +
+          restAreaName(i) +
+          ' / 2日後に治安+12・景気+16',
+        () => beginRenewal(i, 180),
         cash < 180
       );
   }
   head('事件記録');
-  for (const e of life.incidents) text('D' + (e.day + 1) + ' ' + areaName(e.i) + ' / ' + e.label);
+  for (const e of life.incidents)
+    text('D' + (e.day + 1) + ' ' + areaName(e.i) + ' / ' + (e.outcome || e.label));
 }
 function renderStrategy(head, text, btn) {
   head('相談と交渉');
@@ -304,7 +299,14 @@ function renderStrategy(head, text, btn) {
   for (const o of life.offers) {
     head(o.title + ' / D' + (o.due + 1) + 'まで');
     text(o.detail);
-    btn(o.choice + (o.cost ? ' $' + o.cost : ''), () => resolveOffer(o, true), cash < o.cost);
+    btn(
+      o.choice + (o.cost ? ' $' + o.cost : ''),
+      () => {
+        if (o.kind === 'sale' && !confirm(o.title + '　' + o.choice + ' で手放しますか？')) return;
+        resolveOffer(o, true);
+      },
+      cash < o.cost
+    );
     btn('見送る', () => resolveOffer(o, false));
   }
   head('運営記録');

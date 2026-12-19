@@ -98,9 +98,7 @@ function loadGame() {
     if (data.schema === SAVE_SCHEMA) restoreSnapshot(data);
     else if (!data.schema) for (const hook of onLoad) hook(data);
     else return false;
-    keys.clear();
-    mouse.down = false;
-    mouse.active = false;
+    clearControls();
     notice = [];
     resize();
     uiTimer = 0;
@@ -164,6 +162,7 @@ function restoreSnapshot(data) {
     shake,
     impactFlash
   } = data);
+  routeCache = null;
   emp = life.emp;
   interiors.clear();
   for (const [index, room] of data.rooms) {
@@ -171,6 +170,11 @@ function restoreSnapshot(data) {
     interiors.set(room.b, room);
   }
   scene = interiors.get(facilities[data.room]) || null;
+  initStreet(true);
+  const cafe = interiors.get(facilities.find(b => b.type === 'cafe'));
+  prepareDiner(cafe, true);
+  if (shift?.id === 'cafe') suggestTable(shift, cafe);
+  if (shift?.id === 'bus' && !shift.returning && !shift.bus) busNext(shift);
   navCache = new WeakMap();
 }
 

@@ -24,7 +24,7 @@ function crime(level, s) {
   if (s) feed(s, true);
   if (old < wanted) spawnTimer = Math.min(spawnTimer, 1.5);
   for (let a of worldPeople())
-    if (!a.dead && !a.cityKind && a.role !== 'cop' && dist(a, p) < 300) {
+    if (!a.dead && !a.onBoard && !a.cityKind && a.role !== 'cop' && dist(a, p) < 300) {
       a.panic = rand(5, 11);
       a.state = 'flee';
       a.fearPoint = { x: p.x, y: p.y };
@@ -98,7 +98,7 @@ function checkArrest(dt) {
     p.weapon === 1 &&
     !mouse.down &&
     !keys.has('fire') &&
-    worldPeople().some(a => a.role === 'cop' && !a.dead && dist(a, p) < 26)
+    worldPeople().some(a => a.role === 'cop' && !a.dead && dist(a, p) < 26 && los(a, p) && !firstCover(a, p))
   ) {
     life.arrestHold = (life.arrestHold || 0) + dt;
     if (life.arrestHold > 1.5) {
@@ -129,6 +129,8 @@ function commitCrime(a) {
 
 function lifeSurrender() {
   if (!life.casePoints && !wanted) return;
+  if (p.kite) foldKite();
+  p.seat = null;
   let points = Math.max(1, life.casePoints),
     q = progress(),
     fine = points * 65 + life.convictions * 45 + q.illicit,
@@ -141,6 +143,7 @@ function lifeSurrender() {
     feed('拘禁により仕事は中止されました', true);
   }
   if (p.car) {
+    endDemo(p.car);
     p.car.driver = null;
     p.car.speed = 0;
     p.car = null;
@@ -180,8 +183,7 @@ function lifeSurrender() {
 function beginDetention() {
   if (progress().detention <= 0) return;
   mode = 'jail';
-  keys.clear();
-  mouse.down = false;
+  clearControls();
   showOverlay(
     'DETENTION',
     '拘禁中',

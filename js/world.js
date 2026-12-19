@@ -1,11 +1,13 @@
 'use strict';
 
-const BUILD_VERSION = '0.11',
+const BUILD_VERSION = 'REBUILD 06',
   FUEL_DISTANCE = 520,
   SHIFT_NOTICE = 60,
   SHIFT_LATE = 90,
   SHIFT_ABSENCE = 240,
   WAGE_TRADE_BASE = 72;
+
+const counterPrices = { buycar: 500, shot: 300 };
 
 const $ = id => document.getElementById(id),
   canvas = $('game'),
@@ -15,7 +17,7 @@ const $ = id => document.getElementById(id),
   map = $('map'),
   mapg = map.getContext('2d');
 
-document.title = 'v' + BUILD_VERSION + ' | LAST STOP — HARBOR CITY';
+document.title = BUILD_VERSION + ' | LAST STOP — HARBOR CITY';
 
 $('buildVersion').textContent = 'HARBOR CITY / ' + BUILD_VERSION;
 
@@ -130,9 +132,10 @@ function generateCity() {
         continue;
       }
       for (let k = 0; k < 2; k++) {
-        let bx = x + 120 + k * 190,
+        const passage = i === 0 && j === 0;
+        let bx = x + 120 + k * 190 + (passage && k === 1 ? 16 : 0),
           by = y + 130,
-          w = 170,
+          w = passage ? 154 : 170,
           h = 325;
         let d = facilityData[`${i},${j},${k}`],
           a = {
@@ -181,6 +184,7 @@ function blockRoute(b) {
 }
 
 function initWorld() {
+  routeCache = null;
   entitySerial = 0;
   roadClock = 0;
   uiTimer = 0;
@@ -253,8 +257,8 @@ function initWorld() {
   cars.push(own);
   cam.x = p.x;
   cam.y = p.y;
-  mouse.active = false;
-  feed('近くに自分の車があります [F]');
+  clearControls();
+  if (hudFull) feed('近くに自分の車があります [F]');
   impactFlash = 0;
 }
 
@@ -306,11 +310,11 @@ function nearest(list, limit = Infinity, from = p) {
   return a;
 }
 
-function los(a, b) {
+function los(a, b, radius = 2) {
   let d = dist(a, b),
     n = Math.ceil(d / 14);
   for (let i = 1; i < n; i++)
-    if (blocked(a.x + ((b.x - a.x) * i) / n, a.y + ((b.y - a.y) * i) / n, 2)) return false;
+    if (blocked(a.x + ((b.x - a.x) * i) / n, a.y + ((b.y - a.y) * i) / n, radius)) return false;
   return true;
 }
 
@@ -347,7 +351,7 @@ function interior(b) {
       b.type === 'bank' ? 'bank' : b.type === 'arms' ? 'ammo' : 'food'
     );
     action(550, 180, 'レジを強奪', 'rob');
-    if (b.type === 'arms') action(720, 195, '散弾銃を購入 $300', 'shot');
+    if (b.type === 'arms') action(720, 195, '散弾銃を購入 $' + counterPrices.shot, 'shot');
     if (b.type === 'shop') {
       for (let i = 0; i < 3; i++) solid(95 + i * 115, 195, 64, 200, 'shelf');
       solid(30, 35, 480, 58, 'cooler');
@@ -380,7 +384,7 @@ function interior(b) {
     solid(555, 70, 160, 70, 'rack');
     action(180, 160, '車両を修理 $100', 'repair');
     action(180, 265, '近くの車に給油 $25', 'refuel');
-    action(550, 350, '新車を購入 $500', 'buycar');
+    action(550, 350, '新車を購入 $' + counterPrices.buycar, 'buycar');
   } else if (b.type === 'home') {
     solid(55, 60, 180, 95, 'bed');
     solid(530, 65, 180, 85, 'table');
@@ -393,13 +397,14 @@ function interior(b) {
     s.people.push(n);
     if (b.type === 'job') action(630, 195, '仕事を受ける', 'job');
   }
-  s.people.forEach((a, i) =>
-    bindResident(
-      a,
-      'site-' + facilities.indexOf(b) + '-' + i,
-      blockId(b.door),
-      a.role === 'clerk' ? '店員・職員' : '常連客'
-    )
+  s.people.forEach(
+    (a, i) =>
+      (bindResident(
+        a,
+        'site-' + facilities.indexOf(b) + '-' + i,
+        blockId(b.door),
+        a.role === 'clerk' ? '店員・職員' : '常連客'
+      ).site = a.role === 'clerk' ? facilities.indexOf(b) : null)
   );
   return s;
 }
@@ -407,7 +412,12 @@ function interior(b) {
 const interiors = new Map();
 
 function enterBuilding(b) {
-  if (p.car) return;
+  if (p.car || !mayEnter(b)) return;
+  if (p.kite) foldKite();
+  p.seat = null;
+  stopAttack();
+  streetSound('bell', b.door);
+  p.evade = null;
   scene = interiors.get(b) || interior(b);
   interiors.set(b, scene);
   p.x = 400;
@@ -419,9 +429,16 @@ function enterBuilding(b) {
   resize();
   feed(b.name + ' に入った');
   placeStaff(b);
+  frontDesk();
+  prepareDiner(scene);
+  if (cafeShift(scene)) suggestTable(shift, scene);
 }
 
 function exitBuilding() {
+  returnTray(scene);
+  p.seat = null;
+  stopAttack();
+  p.evade = null;
   let b = scene.b;
   scene = null;
   p.x = b.door.x;
@@ -453,14 +470,14 @@ const jobs = [
   {
     name: 'HOT WHEELS / 車両回収',
     type: 'car',
-    reward: 480,
+    reward: 260,
     pick: { x: 1560, y: 1733 },
     drop: { x: 2020, y: 533 }
   },
   {
     name: 'CROSS TOWN / 特急便',
     type: 'delivery',
-    reward: 340,
+    reward: 200,
     pick: { x: 520, y: 1300 },
     drop: { x: 2500, y: 100 }
   }
@@ -473,23 +490,46 @@ function cancelMission() {
       vehicle.driver = null;
       vehicle.speed = 0;
       p.car = null;
+      clearControls();
     }
     cars = cars.filter(car => car !== vehicle);
   }
   mission = null;
 }
 
-// The first dispatch uses the posted rate. Further orders compete for remaining local demand.
-function dispatchCount() {
-  return life.dispatch?.day === dayNow() ? life.dispatch.completed : 0;
+// Deliveries share demand across the depot. Let it recover gradually over 24 game hours.
+function recentDeliveries(now = careerNow()) {
+  return (life.dispatch?.receipts || []).filter(item => now - item.at < 1440);
 }
 function dispatchReward(job) {
-  const n = dispatchCount();
-  if (!n) return job.reward;
-  const demand = demandIndex(blockId(job.drop), dayNow());
-  return Math.max(10, Math.round((job.reward * demand) / (100 + 220 * n * n)));
+  const now = careerNow();
+  // Older saves only recorded a calendar day and count. Use their posted rate until a new delivery or day.
+  const legacy = life.dispatch?.day === dayNow() ? life.dispatch.completed : 0;
+  const last = life.dispatch?.receipts?.[0];
+  const demand = demandIndex(blockId(job.drop), dayNow()) / 100;
+  if (legacy && !last) return Math.max(10, Math.round((job.reward * demand) / (1 + 2.2 * legacy * legacy)));
+  if (!last || now - last.at >= 1440) return job.reward;
+  // Pay a handling fee plus the demand accumulated since the most recent delivery.
+  // Charging for every earlier receipt again made a busy day pay less than one trip.
+  const recovered = clamp((now - last.at) / 1440, 0, 1);
+  const local = demand + (1 - demand) * recovered;
+  return Math.round(10 + (job.reward - 10) * recovered * local);
 }
-function startMission() {
+function dispatchOffers() {
+  return jobs.map((_, offset) => {
+    const index = (missionIndex + offset) % jobs.length;
+    const job = jobs[index];
+    const from = quarterAt(blockId(job.pick)).name,
+      to = quarterAt(blockId(job.drop)).name;
+    const side = q => (q.x < WW / 2 ? '西の' : '東の');
+    const route = from === to ? side(job.pick) + from + ' → ' + side(job.drop) + to : from + ' → ' + to;
+    return {
+      index,
+      label: job.name.split(' / ')[1] + '　$' + dispatchReward(job) + '　' + route
+    };
+  });
+}
+function startMission(index = missionIndex % jobs.length) {
   if (mission) {
     if (confirm('進行中の仕事を中止しますか？ 報酬はありません。')) {
       cancelMission();
@@ -497,8 +537,9 @@ function startMission() {
     }
     return;
   }
-  const job = jobs[missionIndex++ % jobs.length];
-  mission = { ...job, reward: dispatchReward(job), stage: 'pickup', target: job.pick, vehicle: null };
+  const job = jobs[index];
+  if (!job) return;
+  mission = { ...job, index, reward: dispatchReward(job), stage: 'pickup', target: job.pick, vehicle: null };
   if (job.type === 'car') {
     mission.vehicle = vehicle(job.pick.x, job.pick.y, 0, '#d0a264');
     mission.vehicle.owner = 'dispatch';
@@ -520,7 +561,11 @@ function missionAdvance() {
 
 function finishMission() {
   if (!mission) return;
-  life.dispatch = { day: dayNow(), completed: dispatchCount() + 1 };
+  const receipt = { at: careerNow(), name: mission.name, pay: mission.reward };
+  life.dispatch ??= {};
+  life.dispatch.receipts = [receipt, ...recentDeliveries(receipt.at)];
+  // Older builds advanced the index on acceptance. Keep their next job when loading mid-route.
+  if (mission.index != null) missionIndex = (mission.index + 1) % jobs.length;
   cash += mission.reward;
   stats.jobs++;
   stats.earned += mission.reward;
@@ -533,22 +578,26 @@ const CELL = 32;
 
 let navCache = new WeakMap();
 
-function nav() {
-  let key = scene || buildings;
+function nav(outdoor = false) {
+  let key = outdoor ? buildings : scene || buildings;
   if (navCache.has(key)) return navCache.get(key);
-  let b = bounds(),
+  let b = outdoor ? { w: WW, h: WH } : bounds(),
     w = Math.ceil(b.w / CELL),
     h = Math.ceil(b.h / CELL),
     grid = new Uint8Array(w * h);
   for (let j = 0; j < h; j++)
-    for (let i = 0; i < w; i++) grid[j * w + i] = blocked((i + 0.5) * CELL, (j + 0.5) * CELL, 14) ? 1 : 0;
+    for (let i = 0; i < w; i++) {
+      const x = (i + 0.5) * CELL,
+        y = (j + 0.5) * CELL;
+      grid[j * w + i] = outdoor ? +!cityOutdoorFree(x, y, 14) : +blocked(x, y, 14);
+    }
   let n = { w, h, grid };
   navCache.set(key, n);
   return n;
 }
 
-function findPath(a, b) {
-  let { w, h, grid } = nav();
+function findPath(a, b, outdoor = false) {
+  let { w, h, grid } = nav(outdoor);
   const near = q => {
     let x = clamp(Math.floor(q.x / CELL), 0, w - 1),
       y = clamp(Math.floor(q.y / CELL), 0, h - 1),
@@ -562,6 +611,14 @@ function findPath(a, b) {
   };
   let s = near(a),
     t = near(b);
+  return gridPath({ w, h, grid }, s, t).map(z => ({
+    x: ((z % w) + 0.5) * CELL,
+    y: (Math.floor(z / w) + 0.5) * CELL
+  }));
+}
+
+// Four-way A* for street guidance and pedestrians. Walking keeps unit costs and its original tie order.
+function gridPath({ w, h, grid }, s, t, weight) {
   if (s < 0 || t < 0 || s === t) return [];
   let tx = t % w,
     ty = Math.floor(t / w),
@@ -571,21 +628,33 @@ function findPath(a, b) {
   cost.fill(Infinity);
   prev.fill(-1);
   cost[s] = 0;
-  let open = [s],
-    score = i => cost[i] + Math.abs((i % w) - tx) + Math.abs(Math.floor(i / w) - ty),
-    steps = 0;
-  while (open.length && steps++ < 3500) {
-    let bi = 0;
-    for (let k = 1; k < open.length; k++) if (score(open[k]) < score(open[bi])) bi = k;
-    let id = open[bi];
-    open[bi] = open.at(-1);
-    open.pop();
+  const score = i => cost[i] + Math.abs((i % w) - tx) + Math.abs(Math.floor(i / w) - ty);
+  // Road costs are positive integers. A step costs at least the possible drop in
+  // Manhattan distance, so the lowest occupied score can only move forward.
+  const open = [],
+    buckets = weight ? [] : null;
+  let lowest = score(s);
+  if (buckets) buckets[lowest] = [s];
+  else open.push(s);
+  while (true) {
+    let id;
+    if (buckets) {
+      while (lowest < buckets.length && !buckets[lowest]?.length) lowest++;
+      if (lowest >= buckets.length) break;
+      id = buckets[lowest].pop();
+    } else {
+      if (!open.length) break;
+      let bi = 0;
+      for (let k = 1; k < open.length; k++) if (score(open[k]) < score(open[bi])) bi = k;
+      id = open[bi];
+      open[bi] = open.at(-1);
+      open.pop();
+    }
     if (closed[id]) continue;
     closed[id] = 1;
     if (id === t) {
       let path = [];
-      for (let z = t; z !== s && z >= 0; z = prev[z])
-        path.unshift({ x: ((z % w) + 0.5) * CELL, y: (Math.floor(z / w) + 0.5) * CELL });
+      for (let z = t; z !== s && z >= 0; z = prev[z]) path.unshift(z);
       return path;
     }
     let x = id % w,
@@ -601,10 +670,12 @@ function findPath(a, b) {
       if (X < 0 || Y < 0 || X >= w || Y >= h) continue;
       let z = Y * w + X;
       if (grid[z] || closed[z]) continue;
-      if (cost[id] + 1 < cost[z]) {
-        cost[z] = cost[id] + 1;
+      const next = cost[id] + (weight ? weight(z, dx, dy) : 1);
+      if (next < cost[z]) {
+        cost[z] = next;
         prev[z] = id;
-        open.push(z);
+        if (buckets) (buckets[score(z)] ??= []).push(z);
+        else open.push(z);
       }
     }
   }
@@ -613,9 +684,10 @@ function findPath(a, b) {
 
 function death() {
   if (mode !== 'play') return;
+  if (p.kite) foldKite();
+  p.seat = null;
   mode = 'dead';
-  keys.clear();
-  mouse.down = false;
+  clearControls();
   stats.deaths = (stats.deaths || 0) + 1;
   showOverlay(
     'WASTED / HARBOR CITY',
@@ -635,6 +707,7 @@ function respawn() {
   if (shift) careerEnd('入院により勤務終了', true);
   if (gangTask) gangFinish(false, '組織の依頼：入院により失敗');
   if (p.car) {
+    endDemo(p.car);
     p.car.driver = null;
     p.car.speed = 0;
     p.car = null;
@@ -681,63 +754,34 @@ function updateWorld(dt) {
     }
   }
   if (!p.car) {
-    let dx =
-        (keys.has('d') || keys.has('arrowright') ? 1 : 0) - (keys.has('a') || keys.has('arrowleft') ? 1 : 0),
-      dy = (keys.has('s') || keys.has('arrowdown') ? 1 : 0) - (keys.has('w') || keys.has('arrowup') ? 1 : 0),
-      d = Math.hypot(dx, dy);
-    if (d) {
-      let s = (keys.has('shift') ? 230 : 150) * (career.hunger < 15 ? 0.63 : career.hunger < 35 ? 0.82 : 1);
-      move(p, (dx / d) * s * dt, (dy / d) * s * dt);
-      p.step += s * dt;
-      if (!mouse.active) p.dir = Math.atan2(dy, dx);
+    const { x: dx, y: dy, walk, run } = movementInput();
+    const d = Math.hypot(dx, dy);
+    p.moving = false;
+    if (p.evade) stepEvade(dt);
+    else if (d) {
+      p.seat = null;
+      p.running = run || keys.has('shift');
+      const s = walk * (p.running ? 230 : 150) * (career.hunger < 15 ? 0.63 : career.hunger < 35 ? 0.82 : 1);
+      const oldX = p.x,
+        oldY = p.y,
+        step = p.step;
+      moveOnFoot((dx / d) * s * dt, (dy / d) * s * dt);
+      p.step += Math.hypot(p.x - oldX, p.y - oldY);
+      p.moving = p.step > step;
+      const stride = p.running ? 39 : 33;
+      if (Math.floor(step / stride) !== Math.floor(p.step / stride)) streetSound('step', p);
+      if (!mouse.active) p.dir += wrap(Math.atan2(dy, dx) - p.dir) * (1 - Math.exp(-19 * dt));
     }
     if (mouse.active)
       p.dir = Math.atan2(cam.y + (mouse.y - Vh / 2) / zoom - p.y, cam.x + (mouse.x - Vw / 2) / zoom - p.x);
-    if (mouse.down || keys.has('fire')) attack();
+    if (p.kite) kiteTick(dt);
+    else if (!p.evade && mouse.down) {
+      p.seat = null;
+      attack();
+    } else if (!p.evade && keys.has('fire') && !assistAttack()) stopAttack();
   }
   let list = worldPeople();
-  for (let b of bullets) {
-    b.life -= dt;
-    if (b.life <= 0) continue;
-    b.px = b.x;
-    b.py = b.y;
-    let n = Math.max(1, Math.ceil((Math.hypot(b.vx, b.vy) * dt) / 7));
-    for (let i = 0; i < n; i++) {
-      b.x += (b.vx * dt) / n;
-      b.y += (b.vy * dt) / n;
-      if (blocked(b.x, b.y, 1)) {
-        b.life = 0;
-        spark(b.x, b.y, '#c5c4b2', 3);
-        break;
-      }
-      if (b.owner === 'p') {
-        let a = list.find(a => !a.dead && dist(a, b) < a.r + 2);
-        if (a) {
-          hurt(a, b.damage, true);
-          b.life = 0;
-          break;
-        }
-        if (!scene) {
-          let v = cars.find(v => !v.dead && dist(v, b) < 21);
-          if (v) {
-            v.hp -= b.damage * 0.4;
-            if (v.hp <= 0) {
-              v.dead = true;
-              v.speed = 0;
-              v.driver = null;
-              spark(v.x, v.y, '#e5a16a', 20);
-            }
-            b.life = 0;
-            break;
-          }
-        }
-      } else if (dist(p, b) < (p.car ? 23 : p.r)) {
-        hurt(p, b.damage);
-        b.life = 0;
-        break;
-      }
-    }
-  }
+  for (const b of bullets) advanceShot(b, dt, hitLocalActor);
   bullets = bullets.filter(b => b.life > 0);
   for (let f of fx) {
     f.life -= dt;
@@ -790,6 +834,7 @@ function updateWorld(dt) {
     ch = Vh / (2 * zoom),
     cx = b.w <= cw * 2 ? b.w / 2 : clamp(p.x, cw, b.w - cw),
     cy = b.h <= ch * 2 ? b.h / 2 : clamp(p.y, ch, b.h - ch);
+  if (p.kite) cy = Math.min(cy, kiteCameraY());
   cam.x += (cx - cam.x) * Math.min(1, dt * 9);
   cam.y += (cy - cam.y) * Math.min(1, dt * 9);
 }

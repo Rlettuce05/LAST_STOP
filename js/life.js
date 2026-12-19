@@ -87,6 +87,16 @@ function districtImpact(i, s, t) {
   d.trade = clamp(d.trade + t, 10, 100);
 }
 
+// Ordinary recovery can undo local damage. It cannot turn repeated call-outs
+// into permanent improvements to a healthy district.
+function recoverDistrict(i, safetyGain, tradeGain) {
+  const a = life.districts[i];
+  const safety = i % 5 === 4 ? 72 : 84,
+    trade = i % 5 === 2 ? 86 : 78;
+  if (a.safety < safety) a.safety = Math.min(safety, a.safety + safetyGain);
+  if (a.trade < trade) a.trade = Math.min(trade, a.trade + tradeGain);
+}
+
 function applyDistrictEffects(e, success, reason) {
   let war = ['raid', 'clash'].includes(e.type),
     i = e.block;
@@ -96,8 +106,12 @@ function applyDistrictEffects(e, success, reason) {
     life.queue.push({ type: 'aid', block: i, at: time + 8, reason: '抗争後の救護要請' });
     life.queue = life.queue.slice(-8);
   } else if (success) {
-    districtImpact(i, 4, 3);
     journal(reason);
+    if (e.community) {
+      recoverDistrict(i, 1, 1);
+      return;
+    }
+    districtImpact(i, 4, 3);
     for (let [id, r] of Object.entries(life.residents))
       if (r.block === i && !r.dead && r.met) remember(id, '地区の救援活動を知った', 5);
   } else {
@@ -110,10 +124,7 @@ function tickDistrictRecovery() {
   if (d > life.lastDay) {
     let days = d - life.lastDay;
     life.lastDay = d;
-    for (let a of life.districts) {
-      a.safety = clamp(a.safety + days * 3, 0, 100);
-      a.trade = clamp(a.trade + days * 2, 10, 100);
-    }
+    for (const i of life.districts.keys()) recoverDistrict(i, days * 3, days * 2);
     let poor = life.districts
       .map((a, i) => ({ a, i }))
       .filter(o => o.a.safety < 60)
@@ -127,23 +138,23 @@ function tickDistrictRecovery() {
 
 function closeLife() {
   if (mode !== 'life') return;
+  cabinet = null;
   mode = 'play';
   $('lifeOverlay').classList.add('hidden');
-  keys.clear();
+  clearControls();
   updateUI();
 }
 
 function openLife(tab = 'overview', target = null) {
   if (mode !== 'play') return;
   mode = 'life';
-  keys.clear();
-  mouse.down = false;
+  clearControls();
   lifeTab = tab;
   $('lifeOverlay').classList.remove('hidden');
   renderLife(tab, target);
 }
 
-function renderLife(tab, target) {
+function renderLife(tab, target, reply) {
   let body = $('lifeBody');
   body.replaceChildren();
   $('lifeTitle').textContent = {
@@ -152,6 +163,7 @@ function renderLife(tab, target) {
     overview: '生活と資産',
     social: '住民との会話',
     crime: '行動の確認',
+    purchase: '購入の確認',
     law: '刑事手続き'
   }[tab];
   let add = (t, cls = '') => {
@@ -168,7 +180,18 @@ function renderLife(tab, target) {
     body.append(e);
   };
   let d = life.districts[blockId(position())];
+  if (tab === 'fair') return fairPanel(target, add, button);
+  if (tab === 'bus') return busPanel(target, add, button);
+  if (tab === 'street') return streetPanel(target, add, button);
   if (tab === 'select') {
+    if (target.every(o => o.kind === 'job') && !mission) {
+      $('lifeTitle').textContent = 'DISPATCH　単発の依頼';
+      add('受ける仕事を選んでください。車両回収には指定の車を使います。');
+      add(
+        '報酬は受注時に確定します。納品後は地域の需要に応じて単価が下がり、24時間かけて戻ります。',
+        'muted'
+      );
+    }
     for (const a of target)
       button(a.label, () => {
         closeLife();
@@ -176,7 +199,43 @@ function renderLife(tab, target) {
       });
     return;
   }
+  if (tab === 'diner') return dinerPanel(target, add, button);
   if (tab === 'fleet') return fleetMenu(add, button);
+  if (tab === 'usedCar') return salePanel(target, add, button);
+  if (tab === 'paint') return paintMenu(target, add, button);
+  if (tab === 'purchase') {
+    const price = counterPrices[target.kind];
+    add(target.label);
+    add(
+      '所持金 $' +
+        cash +
+        (cash < price ? '　あと $' + (price - cash) + ' 必要です' : '　購入後 $' + (cash - price))
+    );
+    add(
+      target.kind === 'buycar'
+        ? '車は店の外でお渡しします。満車のときは代金がかかりません。'
+        : '購入するとその場で装備します。',
+      'muted'
+    );
+    button('購入をやめる', closeLife);
+    button(
+      '$' + price + ' を支払う',
+      () => {
+        if (mode !== 'life' || lifeTab !== tab) return;
+        closeLife();
+        if (!availableActions().some(a => a.kind === target.kind)) return;
+        if (target.kind === 'buycar') buyNewCar();
+        else if (!p.hasShot && pay(price)) {
+          p.hasShot = true;
+          equip(3);
+          feed('散弾銃を購入');
+        }
+        updateUI();
+      },
+      cash < price
+    );
+    return;
+  }
   if (tab === 'crime') {
     add('この行動は犯罪として記録されます。勤務・住民との関係・周辺店舗にも影響します。');
     button(target.label + '（実行）', () => {
@@ -201,41 +260,83 @@ function renderLife(tab, target) {
     return;
   }
   if (tab === 'social') {
-    let a = nearResident(),
+    const onBus = busChat(add, button);
+    passengerChat(add, button);
+    let a = target || nearResident() || companion(),
       r = a && life.residents[a.residentId];
     if (!r) {
-      let g = nearest(
-        worldPeople().filter(a => a.faction >= 0 && !a.dead && a.cityKind === 'patrol'),
-        65
-      );
+      if (onBus || (shift?.rider && p.car === shift.vehicle && shift.stage === 1)) return;
+      const g =
+        !scene &&
+        !p.car &&
+        nearest(
+          people.filter(
+            a =>
+              a.faction >= 0 &&
+              !a.dead &&
+              a.cityKind === 'patrol' &&
+              !(a.angryUntil > time) &&
+              reputation[a.faction] > -30 &&
+              los(p, a)
+          ),
+          65
+        );
       if (g) {
-        add(gangs[g.faction].name + ' の構成員');
+        const f = g.faction;
+        add(gangs[f].name + ' の構成員');
         button('挨拶する', () => {
-          if (time - (life.lastContact ?? -100) < 20) {
-            add('今は話すことがない。');
-            return;
+          if (member === f || introducedBy(g, f) || life.contacts[f] >= 2) return add('「また会ったね。」');
+          if (introductionWait()) return add('「少し時間をおいてから話そう。」');
+          if (creditIntroduction(g, f)) {
+            life.lastContact = time;
+            add('仲間を紹介してくれた。紹介 ' + life.contacts[f] + '/2');
           }
-          life.lastContact = time;
-          life.contacts[g.faction] = Math.min(2, life.contacts[g.faction] + 1);
-          add('組織との面識が増えた。');
         });
       } else add('近くに会話できる住民がいません。');
       return;
     }
-    add(r.name + ' / ' + r.job + ' / 関係 ' + r.friend);
-    for (let m of r.memories) add('D' + m.day + '：' + m.text, 'muted');
-    button('挨拶・近況を話す', () => {
-      if (time - (r.lastTalk ?? -100) < 30) {
-        add('今日はもう話しました。');
-        return;
+    d = life.districts[blockId(residentLocation(a))];
+    add(r.name + ' / ' + r.job + ' / ' + relationship(r) + ' ' + r.friend);
+    const line = reply?.line || recallOuting(r, a);
+    if (line) add('「' + line + '」', 'conversation');
+    if (reply?.place) {
+      const q = reply.place;
+      button(q.name + ' を地図に記す', () => {
+        waypoint = { x: q.x, y: q.y };
+        closeLife();
+      });
+    }
+    body.closest('.modal').scrollTop = 0;
+    if (waitingForBus(a))
+      add('「' + busStop(shift, shift.count + 1).name + 'まで、環状線に乗るんだ。」', 'conversation');
+    tableChat(a, add, button);
+    streetConversation(a, add, button);
+    groupPanel(a, add, button);
+    workplaceChat(a, add, button);
+    neighborChat(a, add, button);
+    localChat(a, add, button);
+    const tip = favoriteStop(r);
+    if (tip && !reply?.place && !a.relief)
+      button('仕事帰りの寄り道を聞く', () => renderLife('social', a, tip));
+    if (!p.car)
+      for (const other of worldPeople()) {
+        if (other === a || !canTalkTo(other)) continue;
+        button(life.residents[other.residentId].name + ' に話しかける', () => renderLife('social', other));
       }
+    button('挨拶・近況を話す', () => {
+      if (time - (r.lastTalk ?? -100) < 30)
+        return renderLife('social', a, { line: '少し時間をおいてから話そう。' });
       r.lastTalk = time;
       r.met++;
       remember(a.residentId, '近況を話した', 7);
-      if (d.trade < 65) add('「最近、店の客足が減ってね。」');
-      else if (d.safety < 60) add('「この辺、夜は物騒だよ。」');
-      else add('「仕事は順調？」');
-      add('関係 ' + r.friend);
+      renderLife('social', a, {
+        line:
+          d.trade < 65
+            ? '最近、店の客足が減ってね。'
+            : d.safety < 60
+            ? 'この辺、夜は物騒だよ。'
+            : '仕事は順調？'
+      });
     });
     button('仕事について相談する', () => {
       add(
@@ -245,14 +346,14 @@ function renderLife(tab, target) {
       );
       if (r.friend >= 14 && d.trade < 65) {
         let f = territory[r.block];
-        if (!r.introduced) {
+        if (!r.introduced && creditIntroduction(r, f)) {
           r.introduced = true;
-          life.contacts[f] = Math.min(2, life.contacts[f] + 1);
           journal(r.name + ' から組織の知人を紹介された');
           add('「別の仕事を紹介できる人も知ってる。」');
         }
       }
     });
+    for (const m of r.memories) add('D' + m.day + '：' + m.text, 'muted');
     return;
   }
   add(
@@ -304,7 +405,7 @@ function renderLife(tab, target) {
     button(
       '持ち家を購入 $1200（住居費軽減）',
       () => {
-        if (pay(1200)) {
+        if (!life.home && confirm('住居を $1200 で購入しますか？') && pay(1200)) {
           life.home = 1;
           journal('持ち家を購入');
         }

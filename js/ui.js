@@ -1,36 +1,126 @@
 'use strict';
 
 const WEAPON_SVGS = {
-  fist:
-    '<svg viewBox="0 0 64 28"><path fill="currentColor" d="M22 10c0-2 1.5-3.5 3.5-3.5h1.5V5c0-1.5 1.2-2.5 2.7-2.5 1.2 0 2.2.8 2.5 1.9.5-.7 1.3-1.1 2.2-1.1 1.5 0 2.6 1.1 2.6 2.6v.4c.5-.4 1.1-.6 1.8-.6 1.5 0 2.7 1.2 2.7 2.7v6.6c0 4.8-3.6 8.5-8.5 8.5h-4.5c-3.8 0-6.5-2.7-6.5-6.5V10Zm2.8 3.5h11.5v-1.8H24.8v1.8Z"/></svg>',
+  fist: '<svg viewBox="0 0 64 28"><path fill="currentColor" d="M22 10c0-2 1.5-3.5 3.5-3.5h1.5V5c0-1.5 1.2-2.5 2.7-2.5 1.2 0 2.2.8 2.5 1.9.5-.7 1.3-1.1 2.2-1.1 1.5 0 2.6 1.1 2.6 2.6v.4c.5-.4 1.1-.6 1.8-.6 1.5 0 2.7 1.2 2.7 2.7v6.6c0 4.8-3.6 8.5-8.5 8.5h-4.5c-3.8 0-6.5-2.7-6.5-6.5V10Zm2.8 3.5h11.5v-1.8H24.8v1.8Z"/></svg>',
   pistol:
     '<svg viewBox="0 0 64 28"><path fill="currentColor" d="M12 7h37v4.5h-4.5l-1 2.5H27.5l-2.6 9.5H17l2.5-9.5H14l-2-2.2V7Zm38 1.5h3v3h-3v-3Z"/></svg>',
   shotgun:
     '<svg viewBox="0 0 64 28"><path fill="currentColor" d="M5 10h42v2.2h12v2.6H47v2.4H33l-1.5 2.3H24l1.2-2.3H15.5L8.5 23H4l4.5-6.8V10Zm21 7.2h6.5v-2.2H26v2.2Z"/></svg>',
-  car:
-    '<svg viewBox="0 0 64 28"><path fill="currentColor" d="M12 14.5 17.5 8h24l6.5 6.5h4.5c1.4 0 2.5 1.1 2.5 2.5v3.5h-4.8a4.7 4.7 0 0 1-9.4 0H23.2a4.7 4.7 0 0 1-9.4 0H9V17c0-1.4 1.1-2.5 2.5-2.5H12Zm6.5 8.2a2.7 2.7 0 1 0 0-5.4 2.7 2.7 0 0 0 0 5.4Zm27 0a2.7 2.7 0 1 0 0-5.4 2.7 2.7 0 0 0 0 5.4ZM19.2 10.4 15.8 14h28.8l-3.6-3.6H19.2Z"/></svg>'
+  car: '<svg viewBox="0 0 64 28"><path fill="currentColor" d="M12 14.5 17.5 8h24l6.5 6.5h4.5c1.4 0 2.5 1.1 2.5 2.5v3.5h-4.8a4.7 4.7 0 0 1-9.4 0H23.2a4.7 4.7 0 0 1-9.4 0H9V17c0-1.4 1.1-2.5 2.5-2.5H12Zm6.5 8.2a2.7 2.7 0 1 0 0-5.4 2.7 2.7 0 0 0 0 5.4Zm27 0a2.7 2.7 0 1 0 0-5.4 2.7 2.7 0 0 0 0 5.4ZM19.2 10.4 15.8 14h28.8l-3.6-3.6H19.2Z"/></svg>'
 };
 
 let lastWeaponArt = '';
+const touchDevice = matchMedia('(pointer: coarse)');
+const touchPrompts = { e: '調べる', f: '乗降', t: '会話' };
 
-function setPrompt(text) {
-  const el = $('prompt');
-  if (!text) {
-    el.replaceChildren();
-    return;
-  }
-  const nodes = [];
-  for (const part of String(text).split(/(\[[A-Z0-9]+\])/)) {
-    if (!part) continue;
-    if (/^\[[A-Z0-9]+\]$/.test(part)) {
-      const k = document.createElement('kbd');
-      k.textContent = part;
-      nodes.push(k);
-    } else {
-      nodes.push(document.createTextNode(part));
+function boardingLabel(v) {
+  if (v.stolen && !canDrive(v)) return '盗難車に乗る';
+  if (v.driver === 'npc') return '車両を奪う';
+  if (!canDrive(v)) return '無許可で乗る（窃盗）';
+  if (v.owned || v.owner === 'player') return '自分の車に乗る';
+  return v.club != null ? v.kind + ' に乗る' : '貸与車に乗る';
+}
+
+// The HUD can be a few frames behind a passing car or a walking resident.
+// Keep the identity of each target so a click cannot silently switch actions.
+function streetPrompts() {
+  const choices = [];
+  const add = (key, label, target, danger = false) => choices.push({ key, label, target, danger });
+  let note = '';
+  const touch = touchDevice.matches;
+  if (p.car) {
+    const car = p.car;
+    if (atDepot()) add('e', '返却・給与精算', car);
+    else if (garageFuelTarget()) add('e', '給油 $25', car);
+    if (shift && car === shift.vehicle && !atDepot()) {
+      const rider = shift.bus?.rider || (!shift.returning && shift.stage === 1 && shift.rider);
+      if (rider) add('t', '乗客と話す', rider);
     }
+    if (car.trial) note = demoReadout(car);
+    if (!touch || note || choices.length || Math.abs(car.speed) < 2) add('f', '降車', car);
+    if (!touch && choices.length === 1 && !note) {
+      add('c', 'ホーン', car);
+      add('x', 'ライト', car);
+    }
+  } else if (p.kite) {
+    note = kiteReadout(touch);
+    add('e', p.kite.snagged ? '手を離す' : '返す', p.kite);
+  } else {
+    note = launchReadout();
+    const a = !p.seat && actionNear(),
+      person = nearResident(),
+      car = !p.seat && nearCar();
+    if (p.seat) add('e', '立ち上がる', p.seat);
+    else if (a)
+      add(
+        'e',
+        a.label,
+        a.ref ?? a.object ?? [a.kind, a.i, a.table, a.x, a.y].join('/'),
+        ['rob', 'steal'].includes(a.kind)
+      );
+    if (person)
+      add(
+        't',
+        tableNeighbor()?.guest === person
+          ? '相席の人と話す'
+          : person.chat
+          ? '立ち話中の二人と話す'
+          : life.residents[person.residentId].name + ' と話す',
+        person
+      );
+    if (car) add('f', boardingLabel(car), car, !canDrive(car) && !car.stolen);
   }
-  el.replaceChildren(...nodes);
+  return { choices, note };
+}
+
+function samePrompt(a, b) {
+  return a.key === b.key && a.label === b.label && a.target === b.target && a.danger === b.danger;
+}
+
+function promptButton(choice) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.dataset.action = choice.key;
+  button.classList.toggle('risky', choice.danger);
+  const kbd = document.createElement('kbd');
+  kbd.textContent = touchDevice.matches ? touchPrompts[choice.key] : '[' + choice.key.toUpperCase() + ']';
+  const label = document.createElement('span');
+  label.textContent = choice.label;
+  button.append(kbd, label);
+  button.onclick = () => {
+    if (mode !== 'play') return;
+    button.blur();
+    if (streetPrompts().choices.some(a => samePrompt(a, choice))) keyAction(choice.key);
+    if (mode === 'play') updateUI();
+  };
+  return button;
+}
+
+let visiblePrompts = [];
+function updatePrompts() {
+  const el = $('prompt');
+  const { choices, note } = streetPrompts();
+  const touch = touchDevice.matches;
+  const next = choices.map(choice => {
+    const old = visiblePrompts.find(a => a.touch === touch && samePrompt(a, choice));
+    return old || { ...choice, touch, button: promptButton(choice) };
+  });
+  // Leave stable buttons in place between pointerdown and click, even when
+  // a passenger arrives or the test drive's distance changes.
+  let readout = el.querySelector(':scope > span');
+  if (note) {
+    if (!readout) {
+      readout = document.createElement('span');
+      el.prepend(readout);
+    }
+    if (readout.textContent !== note) readout.textContent = note;
+  } else readout?.remove();
+  for (const old of visiblePrompts) if (!next.includes(old)) old.button.remove();
+  for (let i = 0; i < next.length; i++) {
+    const current = el.children[i + (note ? 1 : 0)];
+    if (next[i].button !== current) el.insertBefore(next[i].button, current || null);
+  }
+  visiblePrompts = next;
 }
 
 function feed(s, bad = false) {
@@ -53,6 +143,7 @@ function renderFeed() {
 }
 
 function tone(type) {
+  if (!soundEnabled || !masterVolume) return;
   try {
     audio ||= new (window.AudioContext || window.webkitAudioContext)();
     if (audio.state === 'suspended') audio.resume();
@@ -71,7 +162,7 @@ function tone(type) {
       o.frequency.setValueAtTime(type === 'shot' ? 125 : type === 'hit' ? 80 : 520, t);
       o.frequency.exponentialRampToValueAtTime(type === 'shot' ? 35 : 160, t + 0.12);
     }
-    v.gain.setValueAtTime(type === 'shot' ? 0.045 : 0.035, t);
+    v.gain.setValueAtTime((type === 'shot' ? 0.045 : 0.035) * masterVolume, t);
     v.gain.exponentialRampToValueAtTime(0.001, t + (noticeTone ? 0.24 : 0.15));
     o.connect(v).connect(audio.destination);
     o.start();
@@ -202,36 +293,14 @@ function updateBaseHUD() {
   $('objective').textContent = mission
     ? mission.type === 'car'
       ? mission.stage === 'pickup'
-        ? '黄色のマーカーにある車両を回収せよ。'
-        : '指定地点に車両を届け、停止せよ。'
+        ? '黄色の目印の車に乗る [F]'
+        : '黄色の目印で車を止める'
       : mission.stage === 'pickup'
       ? '指定地点で荷物を回収 [E]'
       : '届け先へ移動 [E]'
     : '街を探索する。DISPATCHで仕事を受けられます。';
   if (mission && !scene)
     $('objective').textContent += ' （' + Math.round(dist(p, mission.target) / 3) + ' m）';
-  let a = actionNear(),
-    v = nearCar();
-  setPrompt(
-    atDepot()
-      ? '[E] 返却・給与精算'
-      : p.car
-      ? garageFuelTarget()
-        ? '[E] 給油 $25 / [F] 降車'
-        : '[F] 車両から降りる'
-      : a
-      ? '[E] ' + a.label
-      : v
-      ? '[F] ' +
-        (v.driver === 'npc'
-          ? '車両を奪う'
-          : canDrive(v)
-          ? v.owned
-            ? '自分の車に乗る'
-            : '貸与車に乗る'
-          : '無許可で乗る（窃盗）')
-      : ''
-  );
   $('district').textContent = scene
     ? scene.b.name
     : names[clamp(Math.floor(p.x / 600), 0, 4)] +
@@ -310,7 +379,10 @@ function cityUI() {
             (e.warmup > 0 ? ' / 集結中' : '')
           : '');
       let meta = document.createElement('small');
-      meta.textContent = Math.round(dist(pos, q) / 3) + 'm · ' + Math.ceil(e.remaining) + '秒';
+      meta.textContent =
+        e.stage === 'transport'
+          ? '搬送中'
+          : Math.round(dist(pos, q) / 3) + 'm · ' + Math.ceil(e.remaining) + '秒';
       el.append(text, meta);
       return el;
     })
@@ -326,6 +398,7 @@ function cityUI() {
 }
 
 function showOverlay(tag, title, body, label) {
+  $('titleSettings').hidden = $('titleHelp').hidden = mode !== 'pause';
   $('otag').textContent = tag;
   $('otitle').textContent = title;
   $('otext').textContent = body;
@@ -335,16 +408,18 @@ function showOverlay(tag, title, body, label) {
 
 function toggleMap() {
   if (mode === 'map') {
+    dragMap = null;
     mode = 'play';
     $('mapOverlay').classList.add('hidden');
     return;
   }
   if (mode !== 'play') return;
   mode = 'map';
-  keys.clear();
-  mouse.down = false;
-  drawMap(mapg, 1000, 800, true);
+  clearControls();
+  mapCenter(position(), 1);
+  redrawMap();
   $('mapOverlay').classList.remove('hidden');
+  $('mapClose').focus();
 }
 
 function updateShiftNotice() {
@@ -391,10 +466,16 @@ function careerUI() {
     (career.debt ? ' / 未払 $' + career.debt : '');
   if (s) {
     let q = s.target.inside ? careerSite().door : s.target;
+    if (s.bus && !s.returning) {
+      $('careerTaskLine').textContent = s.label + ' / ' + busInstruction(s);
+      return;
+    }
     $('careerTaskLine').textContent =
       s.label +
       (s.target.inside && scene?.b === careerSite()
-        ? ' [E]'
+        ? s.waiting
+          ? ''
+          : ' [E]'
         : s.target.inside
         ? ' / 職場内'
         : ' / ' + Math.round(dist(pos, q) / 3) + 'm') +
@@ -408,9 +489,6 @@ function updateLifeHUD() {
   let d = life.districts[blockId(position())];
   $('districtLife').textContent =
     '治安 ' + Math.round(d.safety) + ' / 景気 ' + Math.round(d.trade) + ' / 未処理事件 ' + life.casePoints;
-  let a = nearResident();
-  if (a && !actionNear() && !p.car)
-    setPrompt('[T] ' + life.residents[a.residentId].name + ' と話す');
 }
 
 function updateEnterpriseHUD() {
@@ -425,4 +503,182 @@ function updateUI() {
   updateBaseHUD();
   updateLifeHUD();
   updateEnterpriseHUD();
+  updateStreetHud();
+}
+
+let hudFull = false,
+  lastCash = null,
+  cashUntil = 0;
+try {
+  hudFull = localStorage.getItem('harbor-full-hud') === 'yes';
+  soundEnabled = localStorage.getItem('harbor-sound') !== 'off';
+} catch {}
+function streetKey(key) {
+  if (mode !== 'play') return false;
+  if (key === 'v') {
+    hudFull = !hudFull;
+    try {
+      localStorage.setItem('harbor-full-hud', hudFull ? 'yes' : 'no');
+    } catch {}
+  } else if (key === 'u') {
+    soundEnabled = !soundEnabled;
+    if (soundEnabled) {
+      unlockAudio();
+      tone('pickup');
+    } else silenceMotor();
+    try {
+      localStorage.setItem('harbor-sound', soundEnabled ? 'on' : 'off');
+    } catch {}
+  } else if (key === 'c' && p.car) {
+    if (time - (p.car.hornAt ?? -2) < 0.6) return true;
+    p.car.hornAt = time;
+    streetSound('horn', p.car);
+    reactToSound(p.car, 'horn');
+  } else if (key === 'x' && p.car) {
+    p.car.lamps = !(p.car.lamps ?? isEvening());
+    feed(p.car.lamps ? 'ライト点灯' : 'ライト消灯');
+  } else return false;
+  updateUI();
+  return true;
+}
+$('hudToggle').onclick = () => streetKey('v');
+$('soundToggle').onclick = () => streetKey('u');
+// data-key identifies the physical slot. Keep its label and action in sync across rides.
+const touchBindings = {
+  shift: { key: 'shift', label: '徐行' },
+  q: { foot: 't', key: 't', label: '会話' },
+  space: { foot: 'q', key: 'space', label: '制動' },
+  fire: { key: 'c', label: 'ホーン' },
+  r: { key: 'x', label: 'ライト' },
+  weapon: { key: 'l', label: '車両' }
+};
+const drivingLabels = [...document.querySelectorAll('#touch [data-key]')]
+  .filter(b => touchBindings[b.dataset.key])
+  .map(button => ({ button, normal: button.textContent, driving: touchBindings[button.dataset.key].label }));
+const touchWeapon = document.querySelector('#touch [data-key="weapon"]');
+const touchReload = document.querySelector('#touch [data-key="r"]');
+function touchDetail(button, detail) {
+  if (button.dataset.detail === detail) return;
+  if (detail) button.dataset.detail = detail;
+  else delete button.dataset.detail;
+}
+function updateTouchButtons() {
+  for (const { button, normal, driving } of drivingLabels) {
+    const label = p.car ? driving : p.kite && button.dataset.key === 'fire' ? '糸巻き' : normal;
+    if (button.textContent !== label) button.textContent = label;
+  }
+  document.querySelector('#touch [data-key="space"]').disabled = !p.car && p.evadeUntil > time;
+  const stickLabel = p.car ? '運転スティック' : '移動スティック';
+  if (stick.ariaLabel !== stickLabel) stick.ariaLabel = stickLabel;
+  const rounds = p.weapon === 3 ? p.shotAmmo + '/' + p.shotReserve : p.ammo + '/' + p.reserve;
+  touchDetail(touchWeapon, p.car ? undefined : ['', '素手', '拳銃', '散弾銃'][p.weapon]);
+  touchDetail(touchReload, p.car || p.weapon === 1 ? undefined : p.reload > 0 ? '装填中' : rounds);
+  touchReload.disabled = !p.car && (p.weapon === 1 || p.reload > 0);
+}
+function updateStreetHud() {
+  const root = $('hud'),
+    status = [];
+  if (lastCash != null && lastCash !== cash) cashUntil = time + 4;
+  lastCash = cash;
+  root.classList.toggle('explore', !hudFull);
+  root.classList.toggle('driving', !!p.car);
+  root.classList.toggle('serving', !!cafeShift(scene));
+  root.classList.toggle('flying', !!p.kite);
+  const touchScreen = touchDevice.matches;
+  if (touchScreen) updateTouchButtons();
+  root.classList.toggle(
+    'inDanger',
+    !!(
+      wanted ||
+      p.hurt ||
+      p.hp < 35 ||
+      p.weapon !== 1 ||
+      p.cool > 0 ||
+      (mouse.down && !p.kite) ||
+      keys.has('fire') ||
+      worldPeople().some(a => !a.dead && a.alertUntil > time && a.sight)
+    )
+  );
+  root.classList.toggle('showCash', time < cashUntil || !!wanted);
+  root.classList.toggle('showWork', !!(shift || mission || $('shiftNotice').textContent));
+  $('hudToggle').textContent = hudFull ? '探索 [V]' : '詳細 [V]';
+  $('hudToggle').setAttribute('aria-pressed', String(hudFull));
+  $('soundToggle').textContent = soundEnabled ? '音あり [U]' : '消音 [U]';
+  $('soundToggle').setAttribute('aria-pressed', String(soundEnabled));
+  updatePrompts();
+  if (!scene) {
+    const i = blockId(p),
+      place = placeByBlock.get(i);
+    $('district').textContent =
+      quarterAt(i).name +
+      ' / ' +
+      (place && life.street.discoveries.includes('seen-' + i) ? place.name : names[i % 5]);
+  }
+  if (carryingSoup()) status.push('あら汁　東の長机へ ・ ' + Math.ceil(fairAt(2).bowl - time) + '秒');
+  if (career.hunger <= 25) status.push('空腹　満腹 ' + Math.ceil(career.hunger) + '%');
+  if (p.hp < 35) status.push('HP ' + Math.ceil(p.hp));
+  if (career.debt > 0) status.push('未払い $' + career.debt + ' [L]');
+  const ally = companion();
+  if (ally) {
+    const state =
+      life.company.leaving != null
+        ? '外出準備'
+        : ally.onBoard
+        ? '同乗'
+        : ally.panic
+        ? '退避'
+        : life.company.mode === 'wait'
+        ? '待機'
+        : life.company.mode === 'meet'
+        ? '移動'
+        : life.company.mode === 'guide'
+        ? life.company.guideWait === 'traffic'
+          ? '車待ち'
+          : life.company.guideWait
+          ? '待っている'
+          : '案内中'
+        : '同行';
+    status.push(
+      '[T] ' +
+        life.residents[ally.residentId].name +
+        ' ' +
+        state +
+        (ally.onBoard ? '' : ' ' + Math.round(dist(position(), residentLocation(ally)) / 3) + 'm') +
+        (ally.hp < 32 ? ' 負傷' : '')
+    );
+  }
+  if (shift?.vehicle && shift.returning && !atDepot())
+    status.push('車庫へ ' + Math.round(dist(position(), shift.depot) / 3) + 'm');
+  if (gangTask) status.push($('gangTaskLine').textContent);
+  if (wanted) status.push('手配 ' + wanted + ' / 出頭 [H]');
+  if (p.car && (touchScreen || p.car.hp < 30 || p.car.fuel < 15)) {
+    const speed = p.car.braking
+      ? '制動中'
+      : (p.car.speed < -5 ? '後退 ' : '') + Math.round(Math.abs(p.car.speed) * 0.36) + ' km/h';
+    status.push(
+      speed + '　燃料 ' + Math.round(p.car.fuel ?? 100) + '%　車体 ' + Math.max(0, Math.round(p.car.hp)) + '%'
+    );
+  }
+  if (waypoint) status.push('案内　' + Math.round(dist(position(), waypoint) / 3) + 'm');
+  const deadline = urgentDeadline();
+  if (deadline) status.unshift(deadline);
+  if (life.street.station) {
+    const st = life.street;
+    status.push(
+      (st.station === 1 ? '♫ 波止場 FM' : '♫ 夜勤便 AM') +
+        (!deadline && st.caption && st.airAt - time > 19 ? '　' + st.caption : '')
+    );
+  }
+  $('streetStatus').textContent = status.filter(Boolean).join('　・　');
+  if (!hudFull) {
+    $('mission').querySelector('strong').textContent = mission?.name || (shift ? '勤務中' : '出勤案内');
+    if (!mission) $('objective').textContent = '';
+    if (shift?.bus && !shift.returning)
+      $('careerLine').textContent = '環状線　' + shift.count + '/8停車・送迎' + shift.bus.trips + '人';
+    if (cafeShift(scene))
+      $('careerLine').textContent =
+        '飲食店員　残り' + Math.ceil((shift.end - careerNow()) / 3) + '秒・' + shift.count + '件';
+    if (!career.id) $('careerLine').textContent = '';
+    if (!shift) $('careerTaskLine').textContent = '';
+  }
 }

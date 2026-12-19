@@ -5,7 +5,7 @@ const { chromium } = require('playwright');
 const { pathToFileURL } = require('node:url');
 const { resolve } = require('node:path');
 const fs = require('node:fs');
-const strategies = ['labor', 'business', 'loans', 'crime', 'gang', 'mixed', 'idle', 'efficient'];
+const strategies = ['labor', 'business', 'loans', 'crime', 'gang', 'mixed', 'idle', 'efficient', 'selective'];
 const seeds = [7, 42];
 function scenario({ policy, seed, days }) {
   init(seed);
@@ -25,7 +25,8 @@ function scenario({ policy, seed, days }) {
     worstStop = 0,
     peak = 0,
     updateMs = 0;
-  let crimeIncome = 0,
+  let dispatchIncome = 0,
+    crimeIncome = 0,
     crimeLoss = 0,
     firstAsset = null,
     firstPromotion = null,
@@ -46,7 +47,8 @@ function scenario({ policy, seed, days }) {
     if (scene?.b === b) return;
     if (scene) exitBuilding();
     go(b.door);
-    enterBuilding(b);
+    // Trading from the doorway is allowed after hours. Do not enter closed shops.
+    if (mayEnter(b)) enterBuilding(b);
   }
   function leave() {
     if (scene) exitBuilding();
@@ -75,7 +77,7 @@ function scenario({ policy, seed, days }) {
     }
   }
   function invest() {
-    if (!is('business', 'loans', 'efficient')) return;
+    if (!is('business', 'loans', 'efficient', 'selective')) return;
     if (is('loans') && creditLimit() >= 200 && emp.assets.length < 3 && emp.loan === 0) {
       inside(site('bank'));
       const amount = Math.min(600, creditLimit());
@@ -100,8 +102,24 @@ function scenario({ policy, seed, days }) {
     go(gangHQ[0]);
     if (member < 0) {
       gangOpen(0);
-      $('gangButtons').firstChild.click();
+      const intro = [...$('gangButtons').children].find(
+        b => !b.disabled && b.textContent.includes('紹介を頼む')
+      );
+      intro?.click();
       gangClose();
+      // The mixed route can visit only once a day, outside the evening gathering.
+      if (!intro && life.contacts[0] < 2 && !introductionWait()) {
+        const actor = people.find(
+          a => a.club === 0 && !a.dead && !introducedBy(life.residents[a.residentId], 0)
+        );
+        if (actor) {
+          go(actor);
+          openLife('social', actor);
+          [...$('lifeBody').children].find(b => b.textContent.includes('に紹介してもらう'))?.click();
+          closeLife();
+          go(gangHQ[0]);
+        }
+      }
       gangJoin(0);
     }
     if (member !== 0) return;
@@ -143,9 +161,13 @@ function scenario({ policy, seed, days }) {
       invest();
     }
     if (is('gang') && member < 0) faction();
-    if (is('efficient') && !mission && !shift && !wanted && career.next > careerNow() + 100) {
+    // Compare taking every request to waiting for a full-price vehicle recovery.
+    const selective = is('selective') && !recentDeliveries().length;
+    if ((is('efficient') || selective) && !mission && !shift && !wanted && career.next > careerNow() + 100) {
       inside(site('job'));
-      startMission();
+      const completed = stats.jobs;
+      startMission(selective ? jobs.findIndex(j => j.type === 'car') : undefined);
+      const quote = mission.reward;
       leave();
       go(mission.pick);
       if (mission.vehicle) {
@@ -166,8 +188,10 @@ function scenario({ policy, seed, days }) {
         go(mission.drop);
         missionAdvance();
       }
+      if (stats.jobs === completed + 1) dispatchIncome += quote;
     }
-    if (is('labor', 'business', 'loans', 'efficient', 'mixed') && careerNow() >= career.next) work();
+    if (is('labor', 'business', 'loans', 'efficient', 'selective', 'mixed') && careerNow() >= career.next)
+      work();
   }
   function observe() {
     const active = cars.filter(v => v.traffic);
@@ -223,7 +247,7 @@ function scenario({ policy, seed, days }) {
     if (mode === 'dead' || mode === 'pause') play();
     if (mode === 'play' && time >= nextAction) {
       decide();
-      nextAction = time + (shift ? 15 : is('efficient') ? 50 : 24);
+      nextAction = time + (shift ? 15 : is('efficient', 'selective') ? 50 : 24);
     }
     const t = performance.now();
     if (mode === 'jail') jailTick(0.16);
@@ -259,6 +283,8 @@ function scenario({ policy, seed, days }) {
         dead,
         deathRatio: dead / residents.length,
         traffic: cars.filter(v => v.traffic).length,
+        actors: people.length + [...interiors.values()].reduce((n, r) => n + r.people.length, 0),
+        saveBytes: new TextEncoder().encode(snapshotWorld()).length,
         safety: average(life.districts.map(d => d.safety)),
         trade: average(life.districts.map(d => d.trade)),
         districts: life.districts.map(d => [d.trade, d.safety]),
@@ -273,6 +299,7 @@ function scenario({ policy, seed, days }) {
   return {
     policy,
     seed,
+    dispatchIncome,
     dispatches: stats.jobs,
     days,
     cash,
@@ -296,6 +323,8 @@ function scenario({ policy, seed, days }) {
     longStops: long / total,
     worstStop,
     events: eventStats.byType,
+    communityResolutions: eventStats.community || 0,
+    playerResolutions: eventStats.helped,
     updates: frames,
     updateMs: updateMs / frames,
     renderMs: average(samples),
@@ -329,6 +358,7 @@ function scenario({ policy, seed, days }) {
           if (errors.length) throw Error(errors.join(','));
           if (
             row.daily.length !== 30 ||
+            (policy === 'selective' && (row.dispatches === 0 || row.dispatches > row.days)) ||
             row.stopped > 0.3 ||
             row.longStops > 0.05 ||
             (policy === 'crime' && row.crimeIncome > row.crimeLoss) ||

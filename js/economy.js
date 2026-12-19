@@ -125,6 +125,7 @@ function empBuy(i) {
   if (r) {
     let sale = empPrice(i);
     r.sites = r.sites.filter(x => x !== i);
+    if (scene?.b === b) frontDesk();
     r.capital += sale;
   }
   emp.assets.push({
@@ -205,6 +206,19 @@ function empRepay(n) {
   empLog('融資返済 $' + v);
 }
 
+// A buyout changes who gets paid. It does not create another pool of customers.
+function marketOverlap(a) {
+  const b = facilities[a.i],
+    sector = type => (['shop', 'cafe'].includes(type) ? 'food' : 'transport');
+  const sites = [...emp.assets.filter(o => o.staff).map(o => o.i), ...emp.rivals.flatMap(r => r.sites)];
+  return sites.reduce((weight, i) => {
+    if (i === a.i) return weight;
+    const other = facilities[i];
+    if (b.type === other.type || blockId(b.door) === blockId(other.door)) return weight + 1;
+    if (sector(b.type) !== sector(other.type)) return weight;
+    return weight + (dist(b.door, other.door) < 1150 ? 0.8 : 0.4);
+  }, 0);
+}
 function empForecast(a) {
   let b = facilities[a.i],
     d = life.districts[blockId(b.door)],
@@ -215,6 +229,7 @@ function empForecast(a) {
           .length,
       0
     );
+  const overlap = marketOverlap(a);
   let sales = Math.round(
     ((enterpriseTypes[b.type].base *
       1.3 *
@@ -222,16 +237,17 @@ function empForecast(a) {
       (0.55 + (0.45 * d.safety) / 100) *
       (1 + 0.4 * (a.level - 1)) *
       Math.min(1.2, a.staff * 0.58)) /
-      (1 + near * 0.16)) *
+      (1 + overlap * 0.18)) *
       (1 - a.damage / 120) *
       businessFactor(a)
   );
   let wages = a.staff * 28;
-  return { sales, wages, net: sales - wages - 12, near };
+  return { sales, wages, net: sales - wages - 12, near, overlap };
 }
 
 function empDaily(day) {
   for (let r of emp.rivals) {
+    rivalInvestment(r);
     r.capital += r.sites.reduce(
       (n, i) =>
         n +
@@ -244,10 +260,11 @@ function empDaily(day) {
     );
     let target = empSites()
       .filter(o => !empAt(o.i) && !empRival(o.i))
-      .sort((a, b) => life.districts[blockId(b.b.door)].trade - life.districts[blockId(a.b.door)].trade)[0];
+      .sort((a, b) => rivalInterest(r, b) - rivalInterest(r, a))[0];
     if (target && day % 3 === 0 && r.capital >= enterpriseTypes[target.b.type].price && r.sites.length < 2) {
       r.capital -= enterpriseTypes[target.b.type].price;
       r.sites.push(target.i);
+      if (scene?.b === target.b) frontDesk();
       empLog(r.name + ' が ' + target.b.name + ' を買収');
     }
   }
@@ -379,8 +396,7 @@ function empOpen() {
   if (mode !== 'play') return;
   mode = 'emp';
   empTab = 'business';
-  keys.clear();
-  mouse.down = false;
+  clearControls();
   $('empOverlay').classList.remove('hidden');
   empRender();
 }
@@ -389,7 +405,7 @@ function empClose() {
   if (mode !== 'emp') return;
   mode = 'play';
   $('empOverlay').classList.add('hidden');
-  keys.clear();
+  clearControls();
   updateUI();
 }
 
@@ -450,12 +466,15 @@ function empRender() {
         f.sales +
         '・人件費 ' +
         f.wages +
-        '・固定費12）'
+        '・固定費12） / 商圏の重なりによる売上減 ' +
+        Math.round(100 - 100 / (1 + 0.18 * f.overlap)) +
+        '%'
     );
     btn('雇用 $120', () => empHire(a), a.staff >= 3 || cash < 120);
     btn(
       '解雇 1人',
       () => {
+        if (!confirm('従業員を1人解雇しますか？')) return;
         a.staff--;
         syncStaff(a.i);
       },
@@ -490,8 +509,9 @@ function empRender() {
         (r ? ' / ' + r.name : ' / 売却中') +
         (careerAt(b) ? ' / 購入' : ' / 現地へ'),
       () => {
-        if (careerAt(b)) empBuy(i);
-        else {
+        if (careerAt(b)) {
+          if (confirm(b.name + ' を $' + empPrice(i) + ' で購入しますか？')) empBuy(i);
+        } else {
           waypoint = { ...b.door };
           empClose();
         }
@@ -499,7 +519,8 @@ function empRender() {
       careerAt(b) && (wanted > 0 || cash < empPrice(i))
     );
   }
-  for (let r of emp.rivals) text(r.name + ' / 資本 $' + r.capital + ' / ' + r.sites.length + '施設');
+  for (let r of emp.rivals)
+    text(r.name + ' / ' + tradingStyle(r).label + ' / 資本 $' + r.capital + ' / ' + r.sites.length + '施設');
   head('金融');
   text('融資は日次利息2%、残高の12%（最低$45）を自動返済。3回の遅延で資産が差し押さえられます。');
   let bank = facilities.find(b => b.type === 'bank'),
@@ -512,7 +533,10 @@ function empRender() {
   else {
     btn(
       '融資 $' + Math.min(500, Math.max(0, creditLimit() - emp.loan)),
-      () => empLoan(Math.min(500, Math.max(0, creditLimit() - emp.loan))),
+      () => {
+        const amount = Math.min(500, Math.max(0, creditLimit() - emp.loan));
+        if (confirm('日次利息2%で $' + amount + ' 借りますか？')) empLoan(amount);
+      },
       !!emp.defaults || wanted > 0 || !!life.casePoints || !!career.debt || emp.loan >= creditLimit()
     );
     btn('繰上返済 $100', () => empRepay(100), !emp.loan || !cash);

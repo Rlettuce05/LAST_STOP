@@ -1,0 +1,465 @@
+/* The city stays visible while the phone is open. */
+[hidden],
+#phoneOverlay.hidden {
+  display: none !important;
+}
+body:has(#overlay.welcome:not(.hidden)) #hud {
+  visibility: hidden;
+}
+#overlay.welcome {
+  justify-items: start;
+  padding-left: clamp(24px, 8vw, 148px);
+  background: linear-gradient(90deg, #081f26fa, #0e2529e6 24%, #132b2e50 58%, #10272914);
+}
+#overlay.welcome .modal {
+  width: min(435px, 90vw);
+  padding: 16px 4px;
+  border: none;
+  background: none;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+#overlay.welcome h1 {
+  font-size: clamp(60px, min(10vw, 15vh), 128px);
+  font-weight: 950;
+  line-height: 0.81;
+  letter-spacing: -0.07em;
+  color: #ffdf9d;
+  margin: 22px 0 24px;
+  text-shadow: 0 4px 0 #aa623a;
+}
+#overlay.welcome .eyebrow {
+  letter-spacing: 0.25em;
+  color: #b0e2cf;
+}
+#overlay.welcome #otext {
+  color: #f8ebce;
+  font-size: 15px;
+}
+#overlay.welcome .buttons {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  max-width: 345px;
+  gap: 8px;
+}
+#overlay.welcome #start {
+  background: #ffcb77;
+  color: #162a2f;
+  grid-column: 1/-1;
+}
+#overlay.welcome #reset {
+  grid-column: 1/-1;
+}
+#overlay.welcome button {
+  background: #19343b;
+  color: #f6eada;
+  border: 1px solid #adcbbb5c;
+  border-radius: 8px;
+  padding: 13px;
+}
+#overlay.welcome button:hover {
+  filter: brightness(1.24);
+}
+#phoneOverlay {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  align-items: center;
+  justify-items: end;
+  padding: 12px clamp(8px, 4vw, 68px);
+  background: linear-gradient(90deg, #10212433, #071419ab);
+}
+#phone {
+  width: min(390px, 100%);
+  height: min(694px, calc(100dvh - 24px));
+  min-width: 0;
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  border: 5px solid #283c40;
+  border-radius: 28px;
+  overflow: hidden;
+  color: #f9ecd2;
+  font: 14px/1.6 var(--font-ui);
+  box-shadow: 0 16px 60px #091216a8;
+  background: radial-gradient(ellipse at top right, #22535b, #132b33 65%);
+}
+#phone header,
+#phone footer {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px 20px 6px;
+  color: #bcded4;
+  font-size: 0.88em;
+}
+#phone h2 {
+  font-size: 1.42em;
+  color: #ffce82;
+  line-height: 1.2;
+  letter-spacing: 0.025em;
+  margin: 4px 20px 14px;
+}
+#phone h3 {
+  font-size: 1em;
+  margin: 16px 0 4px;
+  color: #ffce82;
+}
+#phone h3:first-child {
+  margin-top: 3px;
+}
+#phone p {
+  margin: 6px 0 10px;
+}
+#apps {
+  overflow: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  padding: 6px 16px 16px;
+  scrollbar-width: thin;
+}
+#apps.appGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  align-content: start;
+  grid-auto-rows: max-content;
+}
+#phone button {
+  display: block;
+  font: 600 1em/1.5 var(--font-ui);
+  color: #f6efdc;
+  box-shadow: none;
+  border: 1px solid #c5f0db24;
+  border-radius: 12px;
+  background: #c4f3e711;
+  text-align: left;
+  padding: 10px 12px;
+  margin: 6px 0;
+  width: 100%;
+  min-height: 42px;
+}
+#phone button:disabled {
+  opacity: 0.55;
+}
+#phone button:hover {
+  background: #36545a;
+}
+#phone .appGrid button {
+  position: relative;
+  display: grid;
+  place-items: center;
+  gap: 4px;
+  font-size: 0.88em;
+  padding: 11px 0;
+  margin: 0;
+  text-align: center;
+}
+#phone button.newMail:after {
+  content: '';
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  background: #ff9169;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+#phone button small {
+  display: block;
+  font-size: 0.73em;
+  letter-spacing: 0.04em;
+  color: #b3cfcf;
+}
+#phone button svg {
+  display: block;
+  width: 39px;
+  height: 39px;
+  padding: 6px;
+  border-radius: 11px;
+  background: #284956;
+  stroke: #98e5d2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  fill: none;
+  stroke-width: 1.7;
+}
+#phone button:nth-child(3n + 2) svg {
+  stroke: #ffca85;
+  background: #534438;
+}
+#phone button:nth-child(3n + 3) svg {
+  stroke: #efb6ad;
+  background: #563f44;
+}
+#phone footer {
+  background: #10252f;
+  padding: 6px 14px;
+}
+#phone footer button {
+  text-align: center;
+}
+#phone #phoneClose {
+  background: #efbe77;
+  color: #112930;
+}
+#phone button.volume {
+  display: inline-block;
+  width: 19%;
+  padding: 6px 0;
+  margin-right: 1%;
+  text-align: center;
+}
+#phone button:focus-visible,
+#overlay button:focus-visible {
+  outline: 3px solid #fff9da;
+  outline-offset: 1px;
+}
+body.largeText #phone,
+body.largeText .modal p,
+body.largeText .modal button,
+body.largeText #prompt,
+body.largeText #hud #streetStatus,
+body.largeText #feed > div {
+  font-size: 17px;
+}
+body.largeText #hud .street-tools button {
+  font-size: 14px;
+}
+@media (max-width: 560px), (max-height: 500px) {
+  #overlay.welcome {
+    justify-items: center;
+    padding: 0;
+    background: #0b1d24b8;
+  }
+  #overlay.welcome .modal {
+    width: min(360px, 94vw);
+  }
+  #overlay.welcome h1 {
+    font-size: 52px;
+    margin: 12px 0;
+  }
+  #overlay.welcome p {
+    margin: 8px 0;
+  }
+  #phoneOverlay {
+    justify-items: center;
+    padding: 5px;
+  }
+  #phone {
+    height: min(684px, calc(100dvh - 10px));
+    border-width: 3px;
+    border-radius: 17px;
+  }
+  #phone header,
+  #phone footer {
+    padding: 5px 12px;
+  }
+  #phone footer button {
+    margin: 0;
+  }
+  #phone h2 {
+    margin: 0 12px 4px;
+    font-size: 1.15em;
+  }
+  #apps {
+    padding: 6px 10px 14px;
+  }
+  #apps.appGrid {
+    gap: 7px;
+  }
+  #phone .appGrid button {
+    padding: 8px 0;
+  }
+}
+@media (max-width: 360px) {
+  #apps.appGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-height: 500px) and (min-width: 550px) {
+  #phone {
+    width: min(580px, 95vw);
+  }
+  #apps.appGrid {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}
+
+body:has(#overlay:not(.hidden), #phoneOverlay:not(.hidden)) #touch {
+  visibility: hidden;
+}
+#hud.explore #feed:empty {
+  display: none;
+}
+#hud.explore #feed > div {
+  width: fit-content;
+  max-width: 100%;
+  margin-inline: auto;
+}
+@media (pointer: coarse) and (max-width: 540px) {
+  #hud.explore.driving .street-tools {
+    max-width: 65vw;
+    flex-wrap: wrap;
+  }
+  #hud.explore #streetStatus {
+    max-width: 88vw;
+    width: max-content;
+  }
+}
+
+@media (max-width: 560px) and (min-height: 481px) {
+  body #hud.explore #feed {
+    top: 114px;
+    bottom: auto;
+    left: 50%;
+    width: 92vw;
+    max-height: 100px;
+  }
+  body #hud.explore:is(.showCash, .inDanger):not(.showWork) #feed {
+    left: 7px;
+    width: calc(60vw - 14px);
+    min-width: 0;
+    transform: none;
+  }
+  body #hud.explore.showWork #feed {
+    top: auto;
+    bottom: 262px;
+  }
+  body.largeText #hud.explore .street-tools button {
+    padding: 5px 4px;
+    font-size: 12px;
+  }
+  body.largeText #hud.explore #streetStatus {
+    bottom: 130px;
+    font-size: 14px;
+    max-width: calc(100vw - 126px);
+  }
+  body.largeText #hud.explore #prompt {
+    font-size: 14px;
+  }
+}
+body:has(#phoneOverlay:not(.hidden)) #hud {
+  visibility: hidden;
+}
+
+@media (min-width: 550px) and (max-height: 350px) {
+  #phone .appGrid button {
+    gap: 2px;
+    padding: 5px 0;
+  }
+  #phone .appGrid button svg {
+    width: 34px;
+    height: 34px;
+  }
+}
+
+/* Keep prompts and telemetry together, clear of both thumbs. */
+@media (pointer: coarse) {
+  #streetReadout {
+    position: absolute;
+    bottom: 188px;
+    left: 4%;
+    width: 92%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 5px;
+  }
+  body #hud #streetReadout :is(#prompt, #streetStatus) {
+    position: static;
+    width: fit-content;
+    max-width: 100%;
+    transform: none;
+    white-space: normal;
+    text-wrap: balance;
+    padding: 6px 10px;
+  }
+  body #hud #streetReadout #prompt {
+    padding: 3px;
+    gap: 3px;
+    font-size: 12px;
+  }
+  body.largeText #hud #streetReadout #prompt {
+    font-size: 14px;
+  }
+  #prompt button {
+    min-height: 36px;
+    min-width: 0;
+    padding: 4px 7px;
+    gap: 4px;
+    justify-content: center;
+    text-align: center;
+  }
+  /* Keep the player visible when several actions share a short screen. */
+  #prompt:has(button + button) {
+    flex-wrap: nowrap;
+    align-items: stretch;
+  }
+  #prompt:has(button + button) kbd {
+    display: none;
+  }
+  #prompt button span {
+    overflow-wrap: anywhere;
+    word-break: keep-all;
+    text-wrap: balance;
+  }
+}
+@media (pointer: coarse) and (max-height: 480px) {
+  #streetReadout {
+    left: 160px;
+    width: calc(100% - 270px);
+    bottom: 12px;
+  }
+}
+
+@media (pointer: coarse) and (max-width: 540px) {
+  body #hud.explore.serving #feed {
+    bottom: auto;
+    top: 105px;
+    left: auto;
+    right: 5px;
+    width: 39vw;
+    transform: none;
+  }
+}
+
+/* In detailed mode the radar also contains the life, talk and business buttons. */
+@media (pointer: coarse) and (min-height: 501px) {
+  #hud:not(.explore) .street-tools {
+    top: 137px;
+    bottom: auto;
+    right: 10px;
+  }
+  #hud:not(.explore) #feed {
+    top: 177px;
+  }
+}
+@media (pointer: coarse) and (max-width: 540px) and (min-height: 501px) {
+  #hud:not(.explore) .radar-shell {
+    width: 62px;
+    height: 62px;
+  }
+  #hud:not(.explore) #leftHud {
+    gap: 4px;
+  }
+  #hud:not(.explore) .street-tools button {
+    padding-inline: 4px;
+  }
+}
+@media (pointer: coarse) and (max-height: 500px) and (min-width: 520px) {
+  #hud:not(.explore) #leftHud #miniwrap {
+    bottom: 7px;
+    grid-template-columns: 52px minmax(0, 1fr);
+    padding: 4px 7px;
+  }
+  #hud:not(.explore) .radar-shell {
+    width: 52px;
+    height: 52px;
+  }
+  #hud:not(.explore) #streetReadout {
+    bottom: 74px;
+    left: 160px;
+    width: calc(100% - 270px);
+  }
+}
