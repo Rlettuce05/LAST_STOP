@@ -154,8 +154,9 @@ function resolveOffer(o, accept) {
   } else if (o.kind === 'friend' && r && !r.dead) {
     remember(o.subject, accept ? '商店街の相談に応じた' : '相談を見送った', accept ? 14 : -4);
     if (accept) {
-      life.contacts[territory[r.block]]++;
-      result = '復興計画と地元の紹介を獲得';
+      result = creditIntroduction(r, territory[r.block])
+        ? '復興計画と地元の紹介を獲得'
+        : '商店街の復興計画に協力';
     }
   } else if (o.kind === 'peace' && accept) {
     life.truceUntil = dayNow() + 3;

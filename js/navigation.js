@@ -11,13 +11,15 @@ function guidanceGrid() {
   const grid = new Uint8Array(w * h),
     walking = new Uint8Array(w * h),
     points = [];
+  // On an axis-aligned edge, a facade at least one cell wide has a nearest point at
+  // an endpoint. This lets both lanes of the 52px clock-shop alley stay walkable.
+  const clearance = buildings.every(b => b.w >= roadStep && b.h >= roadStep) ? 14 : 17;
   for (let i = 0; i < grid.length; i++) {
     const x = (i % w) * roadStep,
       y = Math.floor(i / w) * roadStep;
     // The outermost lanes run just 24 px from the city limits. Cars have a 23 px radius.
     grid[i] = +!cityOutdoorFree(x, y, 23.5);
-    // A 17px clearance keeps a 12px walker clear even halfway along a 24px edge.
-    walking[i] = grid[i] && !cityOutdoorFree(x, y, 17) ? 1 : 0;
+    walking[i] = grid[i] && !cityOutdoorFree(x, y, clearance) ? 1 : 0;
     const offX = x - Math.round(x / S) * S,
       offY = y - Math.round(y / S) * S;
     const point = { x, y, offX, offY };
@@ -36,7 +38,11 @@ function drivingCost(index, dx, dy) {
   if (offset === 24 || Math.max(Math.abs(point.offX), Math.abs(point.offY)) <= 48) return 1;
   return offset === 0 || offset === 48 ? 2 : 3;
 }
-function streetRoute(start, target, car) {
+// Prefer a short crossing to walking along a traffic lane when leading a friend.
+function guideCost(index) {
+  return roadGrid.points[index].surface === 'road' ? 4 : 1;
+}
+function streetRoute(start, target, car, leading = false) {
   const base = guidanceGrid();
   const { w, h, points } = base;
   const grid = (car ? base.grid : base.walking).slice();
@@ -80,7 +86,7 @@ function streetRoute(start, target, car) {
   const s = closest(start, true),
     t = closest(target, false);
   if (s < 0 || t < 0) return [];
-  const path = gridPath({ w, h, grid }, s, t, car ? drivingCost : () => 1);
+  const path = gridPath({ w, h, grid }, s, t, car ? drivingCost : leading ? guideCost : () => 1);
   if (!path.length && s !== t) return [];
   const route = [points[s], ...path.map(z => points[z])];
   const last = points[t],
@@ -94,6 +100,26 @@ function streetRoute(start, target, car) {
     if (clear(last, q)) {
       route.push(q);
       break;
+    }
+  }
+  // Leave room for someone following a few steps behind to round narrow corners.
+  // Never shift shared grid points or move a path into a parked vehicle.
+  if (leading) {
+    for (let i = 0; i + 1 < route.length; i++) {
+      const point = route[i];
+      if (cityOutdoorFree(point.x, point.y, 20)) continue;
+      for (const [dx, dy] of [
+        [8, 0],
+        [-8, 0],
+        [0, 8],
+        [0, -8]
+      ]) {
+        const q = { x: point.x + dx, y: point.y + dy };
+        if (cityOutdoorFree(q.x, q.y, 20) && clear(route[i - 1] || start, q) && clear(q, route[i + 1])) {
+          route[i] = q;
+          break;
+        }
+      }
     }
   }
   return route;

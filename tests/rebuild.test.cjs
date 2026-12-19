@@ -697,6 +697,253 @@ test('タクシーで乗客と会話し、助言を聞き、目的地で次の�
   );
 });
 
+test('3拠点の紹介は、その場の別人から1件ずつ得る。電話、無人、同じ人の再訪では増えない', async t => {
+  const page = await street(t);
+  const rows = await page.evaluate(() => {
+    return clubs.map((club, f) => {
+      init(42);
+      play();
+      const pair = club.residents.map(n => contactActor('street-' + n));
+      Object.assign(p, gangHQ[f]);
+      const intro = () => [...$('gangButtons').children].filter(b => b.textContent.includes('に紹介を頼む'));
+      gangOpen(f);
+      const empty =
+        !intro().length && $('gangDescription').textContent.includes('誰もいない') && !clubContact(f);
+      gangClose();
+      const [a, b] = pair,
+        r = life.residents[a.residentId];
+      openLife('social', a);
+      const remote = !$('lifeBody').textContent.includes('に紹介してもらう') && !clubContact(f, a, false);
+      closeLife();
+      p.x = a.x;
+      p.y = a.y;
+      openLife('social', a);
+      [...$('lifeBody').children].find(el => el.textContent.includes('に紹介してもらう')).click();
+      closeLife();
+      const first = life.contacts[f] === 1 && r.contact && life.inbox[0].name === r.name && !gangJoin(f);
+      for (const [i, actor] of pair.entries())
+        Object.assign(actor, { x: gangHQ[f].x + (i ? 28 : -28), y: gangHQ[f].y - 3 });
+      Object.assign(p, gangHQ[f]);
+      gangOpen(f);
+      const cooldown = intro().length === 1 && intro()[0].disabled && !clubContact(f, b);
+      gangClose();
+      time += 21;
+      restoreSnapshot(parseSnapshot(snapshotWorld()));
+      const [again, other] = club.residents.map(n => contactActor('street-' + n));
+      const duplicate =
+        !clubContact(f, again) && life.contacts[f] === 1 && life.residents[again.residentId].friend === 5;
+      other.panic = 2;
+      const busy = !clubContact(f, other);
+      other.panic = 0;
+      gangOpen(f);
+      intro()[0].click();
+      const join = [...$('gangButtons').children].find(el => el.textContent === '加入する');
+      join.click();
+      const accepted = life.contacts[f] === 2 && member === f && mode === 'play' && gangXP[f] === 0;
+      gangLeave(true);
+      const reset = life.contacts[f] === 0 && !introducedBy(life.residents[again.residentId], f);
+      return [empty, remote, first, cooldown, duplicate, busy, accepted, reset];
+    });
+  });
+  assert.deepEqual(
+    rows,
+    Array.from({ length: 3 }, () => Array(8).fill(true))
+  );
+});
+
+test('巡回者は同じ相手から二重に紹介を受けず、評判15での加入も残る', async t => {
+  const page = await street(t);
+  assert.deepEqual(
+    await page.evaluate(() => {
+      init(42);
+      play();
+      const patrol = people.find(a => a.cityKind === 'patrol' && a.faction >= 0),
+        f = patrol.faction;
+      Object.assign(p, { x: 300, y: 303 });
+      Object.assign(patrol, { x: 301, y: 304 });
+      const greet = () => {
+        openLife('social');
+        [...$('lifeBody').children].find(el => el.textContent === '挨拶する')?.click();
+        closeLife();
+        return life.contacts[f];
+      };
+      const first = greet();
+      time += 25;
+      const second = greet(),
+        rejected = !gangJoin(f);
+      reputation[f] = 15;
+      return [first, second, rejected, gangJoin(f)];
+    }),
+    [1, 1, true, true]
+  );
+});
+
+test('6人を追って目的地で調べる。時計屋の路地、横断、途中復元、寄り道後の会話も確認する', async t => {
+  const page = await street(t);
+  const walks = await page.evaluate(() => {
+    const results = [];
+    for (let n = 0; n < 7; n++) {
+      init(42);
+      play();
+      const f = n === 6 ? 0 : n >> 1,
+        k = n === 6 ? 1 : n % 2;
+      time = (1440 + [17, 21, 6][f] * 60 - 1060) / 3;
+      Object.assign(p, gangHQ[f]);
+      for (let i = 0; i < 420; i++) update(0.04);
+      const id = 'street-' + clubs[f].residents[k],
+        a = contactActor(id),
+        r = life.residents[id];
+      const place = clubWalk(a).place;
+      const press = (panel, text) =>
+        [...$(panel).querySelectorAll('button')]
+          .find(b => !b.disabled && b.textContent.includes(text))
+          .click();
+      waypoint = { x: 800, y: 900 };
+      const money = cash;
+      if (n === 6) {
+        Object.assign(a, { x: 304, y: 376 });
+        Object.assign(p, { x: 300, y: 380 });
+        openLife('social', a);
+        press('lifeBody', 'に紹介してもらう');
+        press('lifeBody', 'へ案内してもらう');
+      } else {
+        gangOpen(f);
+        press('gangButtons', r.name + ' に紹介');
+        press('gangButtons', place.name + ' へ案内');
+      }
+      const invited = life.company?.mode === 'guide' && mode === 'play';
+      let clear = true;
+      for (let step = 0; step < 450 && life.company?.mode === 'guide'; step++) {
+        if (step === 18) restoreSnapshot(parseSnapshot(snapshotWorld()));
+        const leader = companion(),
+          x = leader.x - p.x,
+          y = leader.y - p.y,
+          old = { x: leader.x, y: leader.y };
+        keys.clear();
+        if (Math.hypot(x, y) > (dist(leader, place) < 19 ? 10 : 30)) {
+          if (Math.abs(x) > 5) keys.add(x < 0 ? 'a' : 'd');
+          if (Math.abs(y) > 5) keys.add(y < 0 ? 'w' : 's');
+        }
+        update(0.04);
+        if (
+          dist(leader, old) > 5 ||
+          blocked(leader.x, leader.y, leader.r) ||
+          cars.some(v => !v.dead && footContact(v, leader.x, leader.y))
+        )
+          clear = false;
+      }
+      keys.clear();
+      const memory = life.residents[id],
+        leader = companion();
+      const arrived =
+        life.company?.mode === 'follow' &&
+        dist(leader, place) < 20 &&
+        availableActions().some(action => action.label.includes(place.name)) &&
+        recallOuting(memory, leader)?.includes(place.name);
+      const preserved =
+        member === -1 && cash === money && gangXP[f] === 0 && waypoint?.x === 800 && memory.friend === 5;
+      if (n === 0) {
+        interact();
+        if (lifeTab === 'select') press('lifeBody', '波止場キャッチで遊ぶ');
+        for (let j = 0; j < 3; j++) press('lifeBody', 'つかむ');
+        if (!$('lifeBody').textContent.includes('陸 は') || memory.memories[0].text !== 'ゲーム機で遊んだ')
+          throw Error('案内後の対戦');
+        closeLife();
+      }
+      results.push([place.name, invited, clear, arrived, preserved]);
+    }
+    return results;
+  });
+  assert.deepEqual(
+    walks,
+    [
+      '波止場キャッチ',
+      '第八駐車場',
+      '風見百貨店',
+      '凧の丘',
+      '夜更け食堂',
+      '青空モール予定地',
+      '第八駐車場'
+    ].map(name => [name, true, true, true, true])
+  );
+});
+
+test('縦画面で案内を頼み、遅れた時の振り返り、待機と復元、再開、中止と帰還を操作できる', async t => {
+  const { page, tick } = await touchStreet(t);
+  const tap = key => page.locator('#touch [data-key="' + key + '"]').tap();
+  const choose = label => page.getByRole('button', { name: label }).tap();
+  await page.evaluate(() => Object.assign(p, gangHQ[0]));
+  await tick(300);
+  await tap('e');
+  await choose(/陸 に紹介を頼む/);
+  await choose(/波止場キャッチ へ案内/);
+  await tick(120);
+  const stopped = await page.evaluate(() => [companion().x, companion().y, life.company.guideWait]);
+  await tick(20);
+  assert.deepEqual(await page.evaluate(() => [companion().x, companion().y, 'behind']), stopped);
+  await tap('q');
+  await choose('ここで待ってもらう');
+  await page.evaluate(() => restoreSnapshot(parseSnapshot(snapshotWorld())));
+  await tick(25);
+  assert.deepEqual(await page.evaluate(() => [companion().x, companion().y, life.company.mode]), [
+    stopped[0],
+    stopped[1],
+    'wait'
+  ]);
+  await tap('q');
+  await choose(/案内を再開/);
+  await tick(5);
+  assert.equal(await page.evaluate(() => life.company.mode), 'guide');
+  await tap('q');
+  await choose('案内をやめて一緒に歩く');
+  await tick(5);
+  assert.equal(await page.evaluate(() => life.company.mode), 'follow');
+  await tap('q');
+  await choose('帰ってもらう');
+  assert.equal(await page.evaluate(() => life.company), null);
+});
+
+test('案内役は横断の直前で車を待ち、店内の座標に釣られず、乗車すると助手席に切り替える', async t => {
+  const page = await street(t);
+  assert.deepEqual(
+    await page.evaluate(() => {
+      init(42);
+      play();
+      const a = contactActor('street-3');
+      Object.assign(a, { x: 360, y: 504 });
+      Object.assign(p, { x: 360, y: 485 });
+      if (!clubContact(0, a, false) || !inviteResident(a) || !groupCommand('guide')) throw Error('guide');
+      const v = cars.find(v => v.traffic);
+      Object.assign(v, { x: 280, y: 576, speed: 95, dir: 0 });
+      guideStep(a, life.company, 0.04, null);
+      const waiting = life.company.guideWait === 'traffic' && a.y === 504;
+      for (const v of cars) if (v.traffic) v.x += 600;
+      guideStep(a, life.company, 0.04, null);
+      const crossed = a.y > 504 && !life.company.guideWait;
+      const b = facilities.find(b => b.type === 'shop');
+      enterBuilding(b);
+      const pos = { x: a.x, y: a.y };
+      for (let j = 0; j < 20; j++) update(0.04);
+      const rested = scene?.b === b && dist(a, pos) === 0 && life.company.guideWait === 'behind';
+      exitBuilding();
+      const car = cars.find(v => v.owned);
+      Object.assign(car, { x: a.x + 35, y: a.y });
+      boardCar(car);
+      update(0.04);
+      const riding = a.onBoard && a.rideId === car.id && life.company.mode === 'follow';
+      enterExit();
+      return [
+        waiting,
+        crossed,
+        rested,
+        riding,
+        !a.onBoard && !life.residents[a.residentId].memories.some(m => m.text.includes('案内'))
+      ];
+    }),
+    Array(5).fill(true)
+  );
+});
+
 test('3組織の活動時間と集合場所、紹介条件、昇進後の車と地元への投資が連動する', async t => {
   const page = await street(t);
   assert.deepEqual(

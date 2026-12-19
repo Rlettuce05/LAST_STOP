@@ -470,7 +470,14 @@ function drawActor(a, player = false, showName = false) {
   }
   if (!player && a.panic > 0 && !a.cityKind && a.role !== 'cop')
     txt('!', a.x, a.y - 18, '#f3df9a', 13, 'center', 900);
-  if (showName) {
+  if (!player && life.company?.mode === 'guide' && life.company.id === a.residentId && !a.panic) {
+    // Match the companion's dot on the map.
+    const y = a.y - 20 + Math.sin(time * 5) * 1.5;
+    for (const side of [-1, 1]) {
+      line(a.x + side * 6, y - 5, a.x, y, '#12383c', 6);
+      line(a.x + side * 6, y - 5, a.x, y, '#7de6bd', 3);
+    }
+  } else if (showName) {
     let r = life.residents[a.residentId];
     if (r) txt(r.name, a.x, a.y - 23, '#f5e8c7', 10, 'center', 700);
   }

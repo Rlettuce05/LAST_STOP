@@ -89,42 +89,98 @@ function clubStep(a, dt) {
   a.dir = k ? Math.PI : 0;
   const partner = people.find(
     other =>
-      other !== a && other.club === f && !other.dead && !other.panic && !other.onBoard && dist(a, other) < 100
+      other !== a &&
+      other.club === f &&
+      other.residentId !== life.company?.id &&
+      !other.dead &&
+      !other.panic &&
+      !other.onBoard &&
+      dist(a, other) < 100
   );
-  if (!k && partner && !(a.nextChat > time)) {
+  if (!k && partner && !(a.nextChat > time) && !(partner.speech?.until > time)) {
     a.nextChat = time + 55;
     talkBubble(a, clubs[f].talk[0]);
     partner.reply = { at: time + 2.6, text: clubs[f].talk[1] };
   }
   return true;
 }
-function clubContact(f) {
-  const a = people.find(n => n.club === f && !n.dead && !n.onBoard && !n.panic && dist(n, gangHQ[f]) < 105);
-  if (!a) return;
+function clubMemberNear(a, atBase = false) {
+  if (a?.club == null || scene || p.car || a.dead || a.onBoard || a.panic || a.attention || outingLimit(a))
+    return false;
+  const h = gangHQ[a.club];
+  return (atBase ? dist(p, h) < 56 && dist(a, h) < 105 && dist(a, p) < 105 : canTalkTo(a)) && los(p, a);
+}
+
+function introductionWait() {
+  return Math.max(0, Math.ceil((life.lastContact ?? -100) + 20 - time));
+}
+function introducedBy(r, f) {
+  return r.introductions?.includes(f) || (r.introduced && !r.introductions && territory[r.block] === f);
+}
+// A resident may know somebody at work and belong to a different club.
+function creditIntroduction(r, f) {
+  if (life.contacts[f] >= 2 || introducedBy(r, f)) return false;
+  r.introductions ??= r.introduced ? [territory[r.block]] : [];
+  r.introductions.push(f);
+  life.contacts[f]++;
+  return true;
+}
+function clubContact(f, a = people.find(n => n.club === f && clubMemberNear(n, true)), atBase = true) {
+  if (a?.club !== f || !clubMemberNear(a, atBase)) return false;
   const r = life.residents[a.residentId];
+  if (!r || r.dead || r.friend < 0) return false;
+  if (member !== f) {
+    if (introductionWait() || !creditIntroduction(r, f)) return false;
+    life.lastContact = time;
+    journal(r.name + ' が ' + gangs[f].short + ' に紹介してくれた');
+  } else if (r.contact) return false;
   r.met++;
   r.contact = true;
-  remember(a.residentId, clubs[f].base + 'で知り合った', 5);
-  messageFrom(r.name, clubs[f].talk[0]);
+  remember(a.residentId, atBase ? clubs[f].base + 'で知り合った' : '通りで仲間を紹介してくれた', 5);
+  const walk = clubWalk(a);
+  messageFrom(r.name, walk.invite, walk.place.i);
+  return true;
 }
+
+function introductionButton(a, button, atBase) {
+  const f = a.club,
+    r = life.residents[a.residentId];
+  if (member === f || life.contacts[f] >= 2 || r.friend < 0 || introducedBy(r, f)) return;
+  const wait = introductionWait();
+  const text =
+    (atBase ? r.name + ' に紹介を頼む' : gangs[f].short + ' に紹介してもらう') +
+    (wait ? '　あと' + wait + '秒' : '');
+  button(
+    text,
+    () => {
+      if (!clubContact(f, a, atBase)) return;
+      if (!atBase) renderLife('social', a, { line: 'みんなに話しておくよ。' });
+    },
+    wait > 0
+  );
+}
+
 function clubActions(f, desc, add, own) {
   const c = clubs[f],
     [a, b] = c.hours;
   desc.textContent += '　' + c.base + '（' + a + '〜' + b + '時）　' + c.roots;
-  if (!own) return;
-  const rank = gangLevel(f);
-  for (const actor of people.filter(
-    n => n.club === f && !n.dead && !n.panic && !n.onBoard && dist(n, gangHQ[f]) < 105
-  )) {
+  const here = people.filter(n => n.club === f && clubMemberNear(n, true));
+  if (!here.length) desc.textContent += '　今は誰もいない。通りで見かけたら話しかけてみよう。';
+  if (!own && life.contacts[f] < 2 && introductionWait() && here.length)
+    desc.textContent += '　拠点を閉じると時間が進みます。';
+  for (const actor of here) {
     const r = life.residents[actor.residentId];
-    add(r.name + ' と話す', () => {
+    introductionButton(actor, add, true);
+    add(r.name + ' と話す' + (!own && introducedBy(r, f) ? '　紹介済み' : ''), () => {
       gangClose();
       openLife('social', actor);
     });
-    if (!companion())
+    guideButton(actor, add, true);
+    if (own && !companion())
       add(
         r.name + ' を誘う',
         () => {
+          if (!clubMemberNear(actor, true)) return;
           r.contact = true;
           r.met = Math.max(1, r.met);
           if (inviteResident(actor)) gangClose();
@@ -132,6 +188,8 @@ function clubActions(f, desc, add, own) {
         r.friend < 0
       );
   }
+  if (!own) return;
+  const rank = gangLevel(f);
   const v = cars.find(v => v.club === f && !v.stolen && !v.dead);
   if (v && rank >= 1)
     add(c.car + ' の場所を確認', () => {
@@ -181,6 +239,12 @@ function neighborChat(a, add, button) {
     const c = clubs[a.club],
       other = life.residents['street-' + c.residents[1 - a.partnerIndex]];
     add('「' + c.roots + '」');
+    if (life.company?.id !== a.residentId && r.contact && !a.panic && r.friend >= 0)
+      add('「' + clubWalk(a).invite + '」', 'conversation');
+    if (clubMemberNear(a)) {
+      introductionButton(a, button, false);
+      guideButton(a, button, false);
+    }
     button(gangs[a.club].short + ' の近況を聞く', () => {
       const hours = c.hours;
       add(

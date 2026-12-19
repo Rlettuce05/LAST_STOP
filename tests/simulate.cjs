@@ -102,8 +102,24 @@ function scenario({ policy, seed, days }) {
     go(gangHQ[0]);
     if (member < 0) {
       gangOpen(0);
-      $('gangButtons').firstChild.click();
+      const intro = [...$('gangButtons').children].find(
+        b => !b.disabled && b.textContent.includes('紹介を頼む')
+      );
+      intro?.click();
       gangClose();
+      // The mixed route can visit only once a day, outside the evening gathering.
+      if (!intro && life.contacts[0] < 2 && !introductionWait()) {
+        const actor = people.find(
+          a => a.club === 0 && !a.dead && !introducedBy(life.residents[a.residentId], 0)
+        );
+        if (actor) {
+          go(actor);
+          openLife('social', actor);
+          [...$('lifeBody').children].find(b => b.textContent.includes('に紹介してもらう'))?.click();
+          closeLife();
+          go(gangHQ[0]);
+        }
+      }
       gangJoin(0);
     }
     if (member !== 0) return;

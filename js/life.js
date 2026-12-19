@@ -231,20 +231,31 @@ function renderLife(tab, target, reply) {
       r = a && life.residents[a.residentId];
     if (!r) {
       if (onBus || (shift?.rider && p.car === shift.vehicle && shift.stage === 1)) return;
-      let g = nearest(
-        worldPeople().filter(a => a.faction >= 0 && !a.dead && a.cityKind === 'patrol'),
-        65
-      );
+      const g =
+        !scene &&
+        !p.car &&
+        nearest(
+          people.filter(
+            a =>
+              a.faction >= 0 &&
+              !a.dead &&
+              a.cityKind === 'patrol' &&
+              !(a.angryUntil > time) &&
+              reputation[a.faction] > -30 &&
+              los(p, a)
+          ),
+          65
+        );
       if (g) {
-        add(gangs[g.faction].name + ' の構成員');
+        const f = g.faction;
+        add(gangs[f].name + ' の構成員');
         button('挨拶する', () => {
-          if (time - (life.lastContact ?? -100) < 20) {
-            add('今は話すことがない。');
-            return;
+          if (member === f || introducedBy(g, f) || life.contacts[f] >= 2) return add('「また会ったね。」');
+          if (introductionWait()) return add('「少し時間をおいてから話そう。」');
+          if (creditIntroduction(g, f)) {
+            life.lastContact = time;
+            add('仲間を紹介してくれた。紹介 ' + life.contacts[f] + '/2');
           }
-          life.lastContact = time;
-          life.contacts[g.faction] = Math.min(2, life.contacts[g.faction] + 1);
-          add('組織との面識が増えた。');
         });
       } else add('近くに会話できる住民がいません。');
       return;
@@ -261,7 +272,8 @@ function renderLife(tab, target, reply) {
       });
     }
     body.closest('.modal').scrollTop = 0;
-    if (waitingForBus(a)) add('「' + busStop(shift, shift.count + 1).name + 'まで、環状線に乗るんだ。」', 'conversation');
+    if (waitingForBus(a))
+      add('「' + busStop(shift, shift.count + 1).name + 'まで、環状線に乗るんだ。」', 'conversation');
     tableChat(a, add, button);
     streetConversation(a, add, button);
     groupPanel(a, add, button);
@@ -299,9 +311,8 @@ function renderLife(tab, target, reply) {
       );
       if (r.friend >= 14 && d.trade < 65) {
         let f = territory[r.block];
-        if (!r.introduced) {
+        if (!r.introduced && creditIntroduction(r, f)) {
           r.introduced = true;
-          life.contacts[f] = Math.min(2, life.contacts[f] + 1);
           journal(r.name + ' から組織の知人を紹介された');
           add('「別の仕事を紹介できる人も知ってる。」');
         }

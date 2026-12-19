@@ -131,6 +131,10 @@ function groupCommand(command) {
     return true;
   }
   const canceled = c.mode === 'meet';
+  if (command === 'guide' && (a.club == null || a.panic || p.car || scene)) return false;
+  c.pausedGuide = command === 'wait' && c.mode === 'guide';
+  delete c.guideWait;
+  walkRoutes.delete(c);
   a.path = [];
   c.mode = command;
   c.destination = null;
@@ -139,6 +143,9 @@ function groupCommand(command) {
     life.company = null;
     talkBubble(a, 'じゃあ、またね！');
     remember(a.residentId, canceled ? '待ち合わせを取りやめた' : '散歩の帰りに別れた');
+  } else if (command === 'guide') {
+    a.reply = null;
+    talkBubble(a, guideLine(a, c));
   } else talkBubble(a, command === 'wait' ? 'ここで待ってる。' : '行こう！');
   return true;
 }
@@ -235,6 +242,14 @@ function companyStep(a, dt, entrance) {
   }
   const c = life.company;
   if (c.mode === 'wait') return true;
+  if (c.mode === 'guide') {
+    if (!p.car) {
+      guideStep(a, c, dt, entrance);
+      return true;
+    }
+    groupCommand('follow');
+    talkBubble(a, '車で行く？ 乗せてね。');
+  }
   const q = c.destination || entrance || p.car || p,
     distance = dist(a, q);
   const boarding = q === p.car && !q.dead && Math.abs(q.speed) < 5;
@@ -307,6 +322,7 @@ function recallOuting(r, a) {
   for (const m of r.memories) {
     if (m.text === '一緒にドライブした' && a.onBoard) continue;
     if (lines[m.text]) return lines[m.text];
+    if (m.text.endsWith(' まで案内してもらった')) return m.text.split(' ')[0] + '、あのあとまた行った？';
     if (m.text.endsWith(' を一緒に歩いた')) return m.text.split(' ')[0] + '、今度は違う道で行ってみようよ。';
   }
 }
@@ -327,10 +343,21 @@ function groupPanel(a, add, button) {
           ? '待機中'
           : c.mode === 'meet'
           ? '待ち合わせに移動中'
+          : c.mode === 'guide'
+          ? clubWalk(ally).place.name + ' へ案内中'
           : '同行中')
     );
     if (!ally.onBoard) {
-      const following = c.mode === 'follow';
+      const following = c.mode === 'follow' || c.mode === 'guide';
+      if (c.pausedGuide && !scene && !p.car && !ally.panic)
+        button(clubWalk(ally).place.name + ' への案内を再開', () => {
+          if (groupCommand('guide')) closeLife();
+        });
+      if (c.mode === 'guide')
+        button('案内をやめて一緒に歩く', () => {
+          groupCommand('follow');
+          closeLife();
+        });
       if (c.leaving == null)
         button(following ? 'ここで待ってもらう' : '一緒に歩く', () => {
           groupCommand(following ? 'wait' : 'follow');

@@ -549,8 +549,7 @@ function updateStreetHud() {
   $('hudToggle').setAttribute('aria-pressed', String(hudFull));
   $('soundToggle').textContent = soundEnabled ? '音あり [U]' : '消音 [U]';
   $('soundToggle').setAttribute('aria-pressed', String(soundEnabled));
-  if (shift?.bus?.rider && p.car === shift.vehicle && !atDepot())
-    setPrompt('[T] 乗客と話す　[F] 降車');
+  if (shift?.bus?.rider && p.car === shift.vehicle && !atDepot()) setPrompt('[T] 乗客と話す　[F] 降車');
   else if (shift?.rider && shift.stage === 1 && p.car === shift.vehicle && !shift.returning)
     setPrompt('[T] 乗客と話す　[F] 降車');
   else if (p.car?.trial) setPrompt(demoPrompt(p.car));
@@ -582,6 +581,12 @@ function updateStreetHud() {
         ? '待機'
         : life.company.mode === 'meet'
         ? '移動'
+        : life.company.mode === 'guide'
+        ? life.company.guideWait === 'traffic'
+          ? '車待ち'
+          : life.company.guideWait
+          ? '待っている'
+          : '案内中'
         : '同行';
     status.push(
       '[T] ' +

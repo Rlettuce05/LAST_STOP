@@ -64,7 +64,10 @@ function gangLeave(expelled = false) {
   changeRep(f, expelled ? -25 : -15);
   if (expelled) {
     life.contacts[f] = 0;
+    for (const a of people)
+      if (a.cityKind === 'patrol' && a.introductions) a.introductions = a.introductions.filter(i => i !== f);
     for (const [id, r] of Object.entries(life.residents)) {
+      if (r.introductions) r.introductions = r.introductions.filter(i => i !== f);
       if (r.met && territory[r.block] === f) remember(id, '組織からの除名を知った', -15);
     }
     offer(
@@ -135,18 +138,9 @@ function gangMenuRender() {
     return b;
   }
   if (!own) {
-    desc.textContent = '評判 ' + reputation[f] + ' / 紹介 ' + life.contacts[f] + '/2（会話または評判15以上）';
+    desc.textContent =
+      '評判 ' + reputation[f] + ' / 紹介 ' + life.contacts[f] + '/2（紹介2件または評判15以上）';
     clubActions(f, desc, add, false);
-    add('拠点の構成員と話す', () => {
-      if (life.lastContact !== undefined && time - life.lastContact < 20) {
-        feed('別の機会に話しましょう');
-        return;
-      }
-      life.lastContact = time;
-      life.contacts[f] = Math.min(2, life.contacts[f] + 1);
-      clubContact(f);
-      journal(gangs[f].short + ' の構成員と面識を得た');
-    });
     add(
       member >= 0 ? '他組織に所属中' : '加入する',
       () => {
