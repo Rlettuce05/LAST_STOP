@@ -254,7 +254,7 @@ function initWorld() {
   cars.push(own);
   cam.x = p.x;
   cam.y = p.y;
-  mouse.active = false;
+  clearControls();
   if (hudFull) feed('近くに自分の車があります [F]');
   impactFlash = 0;
 }
@@ -411,6 +411,7 @@ const interiors = new Map();
 function enterBuilding(b) {
   if (p.car || !mayEnter(b)) return;
   p.seat = null;
+  stopAttack();
   streetSound('bell', b.door);
   p.evade = null;
   scene = interiors.get(b) || interior(b);
@@ -428,6 +429,7 @@ function enterBuilding(b) {
 }
 
 function exitBuilding() {
+  stopAttack();
   p.evade = null;
   let b = scene.b;
   scene = null;
@@ -480,6 +482,7 @@ function cancelMission() {
       vehicle.driver = null;
       vehicle.speed = 0;
       p.car = null;
+      clearControls();
     }
     cars = cars.filter(car => car !== vehicle);
   }
@@ -675,8 +678,7 @@ function death() {
   if (mode !== 'play') return;
   p.seat = null;
   mode = 'dead';
-  keys.clear();
-  mouse.down = false;
+  clearControls();
   stats.deaths = (stats.deaths || 0) + 1;
   showOverlay(
     'WASTED / HARBOR CITY',
@@ -742,32 +744,30 @@ function updateWorld(dt) {
     }
   }
   if (!p.car) {
-    let dx =
-        (keys.has('d') || keys.has('arrowright') ? 1 : 0) - (keys.has('a') || keys.has('arrowleft') ? 1 : 0),
-      dy = (keys.has('s') || keys.has('arrowdown') ? 1 : 0) - (keys.has('w') || keys.has('arrowup') ? 1 : 0),
-      d = Math.hypot(dx, dy);
+    const { x: dx, y: dy, walk, run } = movementInput();
+    const d = Math.hypot(dx, dy);
     p.moving = false;
     if (p.evade) stepEvade(dt);
     else if (d) {
       p.seat = null;
-      let s = (keys.has('shift') ? 230 : 150) * (career.hunger < 15 ? 0.63 : career.hunger < 35 ? 0.82 : 1);
+      p.running = run || keys.has('shift');
+      const s = walk * (p.running ? 230 : 150) * (career.hunger < 15 ? 0.63 : career.hunger < 35 ? 0.82 : 1);
       const oldX = p.x,
         oldY = p.y,
         step = p.step;
       move(p, (dx / d) * s * dt, (dy / d) * s * dt);
       p.step += Math.hypot(p.x - oldX, p.y - oldY);
       p.moving = p.step > step;
-      p.running = keys.has('shift');
       const stride = p.running ? 39 : 33;
       if (Math.floor(step / stride) !== Math.floor(p.step / stride)) streetSound('step', p);
       if (!mouse.active) p.dir += wrap(Math.atan2(dy, dx) - p.dir) * (1 - Math.exp(-19 * dt));
     }
     if (mouse.active)
       p.dir = Math.atan2(cam.y + (mouse.y - Vh / 2) / zoom - p.y, cam.x + (mouse.x - Vw / 2) / zoom - p.x);
-    if (!p.evade && (mouse.down || keys.has('fire'))) {
+    if (!p.evade && mouse.down) {
       p.seat = null;
       attack();
-    }
+    } else if (!p.evade && keys.has('fire') && !assistAttack()) stopAttack();
   }
   let list = worldPeople();
   for (let b of bullets) {

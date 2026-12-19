@@ -60,7 +60,11 @@ function streetSound(type, source) {
       playNote(hz, hz * 0.998, 1.26, 0.075, 'sine', i * 0.34);
   } else if (type === 'traffic') playNote(102, 62, 0.72, 0.013, 'triangle');
   else if (type === 'skid') playNote(632, 198, 0.17, 0.017, 'sawtooth');
-  else if (type === 'bell') {
+  else if (type === 'ship') {
+    playNote(247, 245, 1.65, 0.066);
+    playNote(603, 602, 1, 0.03);
+    playNote(1204, 1199, 0.45, 0.016);
+  } else if (type === 'bell') {
     playNote(988, 988, 0.52, 0.027);
     playNote(660, 660, 0.43, 0.021, 'sine', 0.14);
   }

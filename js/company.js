@@ -97,6 +97,7 @@ function inviteResident(a, destination = null) {
   if (a.dead || a.panic || !r?.contact || r.friend < 0 || companion() || outingLimit(a)) return false;
   const atWork = a.role === 'clerk' && !a.relief && a === deskClerk(interiors.get(facilities[r.site]));
   if (!atWork && !people.includes(a)) return false;
+  endChat(a);
   const door = facilities[r.site]?.door;
   life.company = {
     id,

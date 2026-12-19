@@ -141,15 +141,14 @@ function closeLife() {
   cabinet = null;
   mode = 'play';
   $('lifeOverlay').classList.add('hidden');
-  keys.clear();
+  clearControls();
   updateUI();
 }
 
 function openLife(tab = 'overview', target = null) {
   if (mode !== 'play') return;
   mode = 'life';
-  keys.clear();
-  mouse.down = false;
+  clearControls();
   lifeTab = tab;
   $('lifeOverlay').classList.remove('hidden');
   renderLife(tab, target);
@@ -258,6 +257,7 @@ function renderLife(tab, target, reply) {
       });
     }
     body.closest('.modal').scrollTop = 0;
+    streetConversation(a, add, button);
     groupPanel(a, add, button);
     workplaceChat(a, add, button);
     neighborChat(a, add, button);

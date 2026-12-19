@@ -10,6 +10,8 @@ const WEAPON_SVGS = {
 };
 
 let lastWeaponArt = '';
+const touchDevice = matchMedia('(pointer: coarse)');
+const touchPrompts = { '[E]': '調べる', '[F]': '乗降', '[T]': '会話' };
 
 function setPrompt(text) {
   const el = $('prompt');
@@ -22,7 +24,7 @@ function setPrompt(text) {
     if (!part) continue;
     if (/^\[[A-Z0-9]+\]$/.test(part)) {
       const k = document.createElement('kbd');
-      k.textContent = part;
+      k.textContent = touchDevice.matches ? touchPrompts[part] || part : part;
       nodes.push(k);
     } else {
       nodes.push(document.createTextNode(part));
@@ -347,8 +349,7 @@ function toggleMap() {
   }
   if (mode !== 'play') return;
   mode = 'map';
-  keys.clear();
-  mouse.down = false;
+  clearControls();
   mapCenter(position(), 1);
   redrawMap();
   $('mapOverlay').classList.remove('hidden');
@@ -423,8 +424,7 @@ function updateLifeHUD() {
       setPrompt(
         (instruction ? '[E] ' + instruction.label + '　' : '') +
           '[T] ' +
-          life.residents[a.residentId].name +
-          ' と話す'
+          (a.chat ? '立ち話中の二人と話す' : life.residents[a.residentId].name + ' と話す')
       );
   }
 }
@@ -481,15 +481,38 @@ function streetKey(key) {
 }
 $('hudToggle').onclick = () => streetKey('v');
 $('soundToggle').onclick = () => streetKey('u');
-const drivingButtons = {
-  q: { key: 't', label: '会話' },
+// data-key identifies the physical slot. Keep its label and action in sync across rides.
+const touchBindings = {
+  shift: { key: 'shift', label: '徐行' },
+  q: { foot: 't', key: 't', label: '会話' },
+  space: { foot: 'q', key: 'space', label: '制動' },
   fire: { key: 'c', label: 'ホーン' },
   r: { key: 'x', label: 'ライト' },
   weapon: { key: 'l', label: '車両' }
 };
 const drivingLabels = [...document.querySelectorAll('#touch [data-key]')]
-  .filter(b => drivingButtons[b.dataset.key])
-  .map(button => ({ button, normal: button.textContent, driving: drivingButtons[button.dataset.key].label }));
+  .filter(b => touchBindings[b.dataset.key])
+  .map(button => ({ button, normal: button.textContent, driving: touchBindings[button.dataset.key].label }));
+const touchWeapon = document.querySelector('#touch [data-key="weapon"]');
+const touchReload = document.querySelector('#touch [data-key="r"]');
+function touchDetail(button, detail) {
+  if (button.dataset.detail === detail) return;
+  if (detail) button.dataset.detail = detail;
+  else delete button.dataset.detail;
+}
+function updateTouchButtons() {
+  for (const { button, normal, driving } of drivingLabels) {
+    const label = p.car ? driving : normal;
+    if (button.textContent !== label) button.textContent = label;
+  }
+  document.querySelector('#touch [data-key="space"]').disabled = !p.car && p.evadeUntil > time;
+  const stickLabel = p.car ? '運転スティック' : '移動スティック';
+  if (stick.ariaLabel !== stickLabel) stick.ariaLabel = stickLabel;
+  const rounds = p.weapon === 3 ? p.shotAmmo + '/' + p.shotReserve : p.ammo + '/' + p.reserve;
+  touchDetail(touchWeapon, p.car ? undefined : ['', '素手', '拳銃', '散弾銃'][p.weapon]);
+  touchDetail(touchReload, p.car || p.weapon === 1 ? undefined : p.reload > 0 ? '装填中' : rounds);
+  touchReload.disabled = !p.car && (p.weapon === 1 || p.reload > 0);
+}
 function updateStreetHud() {
   const root = $('hud'),
     status = [];
@@ -497,13 +520,8 @@ function updateStreetHud() {
   lastCash = cash;
   root.classList.toggle('explore', !hudFull);
   root.classList.toggle('driving', !!p.car);
-  const runningControl = document.querySelector('#touch [data-key="shift"]');
-  runningControl.textContent = p.car ? '徐行' : '走る';
-  for (const { button, normal, driving } of drivingLabels) {
-    const label = p.car ? driving : normal;
-    if (button.textContent !== label) button.textContent = label;
-  }
-  document.querySelector('#touch [data-key="q"]').disabled = !p.car && p.evadeUntil > time;
+  const touchScreen = touchDevice.matches;
+  if (touchScreen) updateTouchButtons();
   root.classList.toggle(
     'inDanger',
     !!(wanted || p.hurt || p.hp < 35 || p.weapon !== 1 || p.cool > 0 || mouse.down || keys.has('fire'))
@@ -517,7 +535,8 @@ function updateStreetHud() {
   if (shift?.rider && shift.stage === 1 && p.car === shift.vehicle && !shift.returning)
     setPrompt('[T] 乗客と話す　[F] 降車');
   else if (p.seat) setPrompt('[E] 立ち上がる');
-  else if (p.car && !atDepot() && !garageFuelTarget()) setPrompt('[F] 降車　[C] ホーン　[X] ライト');
+  else if (p.car && !atDepot() && !garageFuelTarget())
+    setPrompt(touchScreen ? '' : '[F] 降車　[C] ホーン　[X] ライト');
   if (!scene) {
     const i = blockId(p),
       place = placeByBlock.get(i);
@@ -556,10 +575,14 @@ function updateStreetHud() {
     status.push('車庫へ ' + Math.round(dist(position(), shift.depot) / 3) + 'm');
   if (gangTask) status.push($('gangTaskLine').textContent);
   if (wanted) status.push('手配 ' + wanted + ' / 出頭 [H]');
-  if (p.car && (matchMedia('(pointer:coarse)').matches || p.car.hp < 30 || p.car.fuel < 15))
+  if (p.car && (touchScreen || p.car.hp < 30 || p.car.fuel < 15)) {
+    const speed = p.car.braking
+      ? '制動中'
+      : (p.car.speed < -5 ? '後退 ' : '') + Math.round(Math.abs(p.car.speed) * 0.36) + ' km/h';
     status.push(
-      $('speed').textContent + '　燃料 ' + $('carFuel').textContent + '　車体 ' + $('carHp').textContent
+      speed + '　燃料 ' + Math.round(p.car.fuel ?? 100) + '%　車体 ' + Math.max(0, Math.round(p.car.hp)) + '%'
     );
+  }
   if (waypoint) status.push('案内　' + Math.round(dist(position(), waypoint) / 3) + 'm');
   const deadline = urgentDeadline();
   if (deadline) status.unshift(deadline);

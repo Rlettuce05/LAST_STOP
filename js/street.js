@@ -72,6 +72,14 @@ function initStreet(restoring = false) {
       a.routine = { point: 0, until: 0, pose: 'walk' };
     }
   }
+  initWalkers();
+  // Rebuild physical sites for projects already funded in older saves.
+  life.projects ??= [];
+  life.offers ??= [];
+  for (const plan of life.projects) {
+    ensureRenewalSite(plan.i);
+    clearRenewalOffers(plan.i);
+  }
 }
 function streetOptions() {
   if (scene || p.car) return [];
@@ -156,6 +164,7 @@ function reactToSound(source, kind) {
       }
     }
     if (kind === 'horn' && reaction === 0 && !r.met) continue;
+    endChat(a);
     a.dir = ang(a, source);
     a.lookUntil = time + 1.1;
     if (kind === 'horn' && reaction === 1 && r.friend <= 0) {
@@ -237,6 +246,17 @@ function streetTick(dt) {
     if (Math.hypot(o.vx, o.vy) < 2) o.vx = o.vy = 0;
   }
 }
+function sitDown(o) {
+  const alongCurb = o.kind === 'commons';
+  p.seat = o.id;
+  p.x = o.x + (alongCurb ? 0 : 10);
+  p.y = o.y;
+  p.dir = alongCurb ? 0 : Math.PI / 2;
+  p.moving = false;
+  clearControls();
+  together('rest', 'ベンチで休憩した', 'ここ、風が通っていいね。');
+  feed('腰を下ろした。移動か [E] で立つ');
+}
 function streetAction(action) {
   if (action.kind === 'rise') {
     p.seat = null;
@@ -245,18 +265,9 @@ function streetAction(action) {
   if (action.kind !== 'street') return false;
   const o = action.object;
   if (p.car || scene || !life.street.objects.includes(o) || dist(o, p) > 55) return true;
-  discoverStreet(o.id);
-  if (o.kind === 'bench') {
-    p.seat = o.id;
-    p.x = o.x + 10;
-    p.y = o.y;
-    p.dir = Math.PI / 2;
-    p.moving = false;
-    keys.clear();
-    mouse.down = false;
-    together('rest', 'ベンチで休憩した', 'ここ、風が通っていいね。');
-    feed('腰を下ろした。移動か [E] で立つ');
-  } else if (o.kind === 'bin') pushBasket(o, p, 205);
+  if (o.kind !== 'commons' || o.finishedDay != null) discoverStreet(o.id);
+  if (o.kind === 'bench') sitDown(o);
+  else if (o.kind === 'bin') pushBasket(o, p, 205);
   else openLife('street', o);
   return true;
 }
@@ -291,6 +302,7 @@ function localChat(a, add, button) {
 }
 let cabinet = null;
 function streetPanel(o, add, button) {
+  if (o.kind === 'commons') return commonsPanel(o, add, button);
   if (o.kind === 'plaque') return placePanel(placeByBlock.get(blockId(o)), add, button);
   $('lifeTitle').textContent = {
     board: '潮待ち通りの掲示板',
@@ -307,6 +319,7 @@ function streetPanel(o, add, button) {
         ? '夜の投書　裏路地から、誰もいないのに古い放送が聞こえます。'
         : '夕方から時計塔の灯りを点けます。　ミナ'
     );
+    renewalGuide(0, button, closeLife);
     button('裏通りのゲーム機を地図に記す', () => {
       waypoint = { x: 500, y: 294 };
       closeLife();

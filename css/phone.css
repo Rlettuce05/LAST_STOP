@@ -347,3 +347,33 @@ body:has(#phoneOverlay:not(.hidden)) #hud {
     height: 34px;
   }
 }
+
+/* Keep prompts and telemetry together, clear of both thumbs. */
+@media (pointer: coarse) {
+  #streetReadout {
+    position: absolute;
+    bottom: 188px;
+    left: 4%;
+    width: 92%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 5px;
+  }
+  body #hud #streetReadout :is(#prompt, #streetStatus) {
+    position: static;
+    width: fit-content;
+    max-width: 100%;
+    transform: none;
+    white-space: normal;
+    text-wrap: balance;
+    padding: 6px 10px;
+  }
+}
+@media (pointer: coarse) and (max-height: 480px) {
+  #streetReadout {
+    left: 160px;
+    width: calc(100% - 270px);
+    bottom: 12px;
+  }
+}

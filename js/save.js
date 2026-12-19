@@ -98,9 +98,7 @@ function loadGame() {
     if (data.schema === SAVE_SCHEMA) restoreSnapshot(data);
     else if (!data.schema) for (const hook of onLoad) hook(data);
     else return false;
-    keys.clear();
-    mouse.down = false;
-    mouse.active = false;
+    clearControls();
     notice = [];
     resize();
     uiTimer = 0;

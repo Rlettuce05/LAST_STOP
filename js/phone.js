@@ -1,6 +1,6 @@
 'use strict';
 
-const preferences = { light: false, large: false, shake: true, volume: 70 };
+const preferences = { light: false, large: false, shake: true, arrows: false, volume: 70 };
 const phoneApps = {
   map: ['MAP', '地図', 'M12 20s7-7 7-12a7 7 0 1 0-14 0c0 5 7 12 7 12 M9 8a3 3 0 1 0 6 0a3 3 0 1 0 -6 0'],
   contacts: ['CONTACTS', '連絡先', 'M8 7a4 4 0 1 0 8 0a4 4 0 1 0 -8 0 M4 21v-2a8 6 0 0 1 16 0v2Z'],
@@ -24,12 +24,13 @@ let phoneReturn = 'play',
 function readPreferences() {
   try {
     const saved = JSON.parse(localStorage.getItem('harbor-settings') || '{}');
-    for (const key of ['light', 'large', 'shake'])
+    for (const key of ['light', 'large', 'shake', 'arrows'])
       if (typeof saved[key] === 'boolean') preferences[key] = saved[key];
     if (Number.isFinite(saved.volume)) preferences.volume = clamp(saved.volume, 0, 100);
   } catch {}
   masterVolume = preferences.volume / 100;
   document.body.classList.toggle('largeText', preferences.large);
+  $('touch').classList.toggle('arrows', preferences.arrows);
   resize();
 }
 function adjustSetting(key, value) {
@@ -47,6 +48,7 @@ function adjustSetting(key, value) {
   masterVolume = preferences.volume / 100;
   document.body.classList.toggle('largeText', preferences.large);
   if (key === 'light') resize();
+  if (key === 'arrows') $('touch').classList.toggle('arrows', preferences.arrows);
   if (key === 'volume' || key === 'sound') tone('notice');
   const index = [...$('apps').children].indexOf(document.activeElement);
   phoneScreen('settings');
@@ -58,9 +60,7 @@ function openPhone(app = '') {
   phoneReturn = mode;
   phoneFocus = document.activeElement;
   mode = 'phone';
-  keys.clear();
-  mouse.down = false;
-  mouse.active = false;
+  clearControls();
   $('phoneOverlay').classList.remove('hidden');
   $('overlay').inert = true;
   $('hud').inert = true;
@@ -71,9 +71,7 @@ function closePhone() {
   $('phoneOverlay').classList.add('hidden');
   $('overlay').inert = false;
   $('hud').inert = false;
-  keys.clear();
-  mouse.down = false;
-  mouse.active = false;
+  clearControls();
   mode = phoneReturn;
   if (mode !== 'play') phoneFocus?.focus();
   else document.activeElement?.blur();
@@ -146,12 +144,25 @@ function phoneScreen(app) {
     button('画面振動　' + (preferences.shake ? 'あり' : 'なし'), () => adjustSetting('shake'));
     button('画質　' + (preferences.light ? '軽量' : '標準'), () => adjustSetting('light'));
     button('情報表示　' + (hudFull ? '常時' : '状況に応じて'), () => adjustSetting('hud'));
+    if (matchMedia('(pointer: coarse)').matches)
+      button('移動　' + (preferences.arrows ? '方向ボタン' : 'スティック'), () => adjustSetting('arrows'));
     button('音声　' + (soundEnabled ? 'オン' : 'オフ'), () => adjustSetting('sound'));
     head('音量　' + preferences.volume + '%');
     for (const n of [0, 25, 50, 70, 100])
       button(n + '%', () => adjustSetting('volume', n)).className = 'volume';
     if (phoneReturn === 'play') button('操作方法', () => phoneScreen('help'));
   } else if (app === 'help') {
+    if (matchMedia('(pointer: coarse)').matches) {
+      head('タッチ操作');
+      text(
+        preferences.arrows
+          ? '方向ボタンを押したまま指を滑らせて方向転換。走るときは「走る」を同時に押します。'
+          : '左のスティックを少し倒して歩き、外側まで倒して走ります。車は上下で前進・後退、左右でハンドル操作。'
+      );
+      text(
+        '右の「回避」は移動方向へ。車では「制動」に変わります。「攻撃」はこちらを狙う近くの相手を自動で狙います。街を直接タップするとその方向に攻撃します。'
+      );
+    }
     head('街を歩く');
     text('WASD または矢印で移動　Shift で走る　E で調べる・入店　T で会話や同行');
     text('F で乗り降り　W で加速　S で後退　A / D でハンドル　Space でブレーキ　C でホーン　X でライト');
@@ -179,6 +190,29 @@ function phoneContent(app, { text, head, button, go, leave, openEmp }) {
     q = quarterAt(i),
     bank = facilities.find(b => b.type === 'bank');
   const spots = landmarks.filter(o => life.street.discoveries.includes('seen-' + o.i));
+  const stops = life.street.objects
+    .filter(o => o.kind === 'commons' && o.finishedDay != null && life.street.discoveries.includes(o.id))
+    .map(o => ({ name: o.label + '　' + areaName(o.i), x: o.x, y: o.y }));
+  // Long address books should not repeat a full list of 20 destinations per contact.
+  const showStops = makeButton => {
+    if (!stops.length) return;
+    if (stops.length <= 3) {
+      for (const stop of stops) makeButton(stop);
+      return;
+    }
+    const title = '訪れた休憩所（' + stops.length + '）';
+    const toggle = button(title + ' を開く', () => {
+      const open = toggle.getAttribute('aria-expanded') !== 'true';
+      toggle.setAttribute('aria-expanded', String(open));
+      toggle.textContent = title + (open ? ' を閉じる' : ' を開く');
+      if (open) {
+        list.append(...stops.map(makeButton));
+        list.firstChild.focus();
+      } else list.replaceChildren();
+    });
+    toggle.setAttribute('aria-expanded', 'false');
+    const list = text('', 'div');
+  };
   const refresh = () => phoneScreen(app);
   switch (app) {
     case 'map': {
@@ -191,6 +225,8 @@ function phoneContent(app, { text, head, button, go, leave, openEmp }) {
         });
       head('見つけた目印　' + spots.length + ' / ' + landmarks.length);
       for (const o of spots) go(o.name, o);
+      if (stops.length && stops.length <= 3) head('訪れた休憩所');
+      showStops(o => go(o.name, o));
       head('訪れた街区の施設');
       for (const b of facilities.filter(b => life.visits.includes(blockId(b.door)))) {
         const state = doorState(b);
@@ -233,8 +269,8 @@ function phoneContent(app, { text, head, button, go, leave, openEmp }) {
           continue;
         }
         head('待ち合わせに誘う');
-        if (!spots.length) text('街で目印を見つけると、ここから誘えます。');
-        for (const spot of spots)
+        if (!spots.length && !stops.length) text('街で目印や休憩所を見つけると、ここから誘えます。');
+        const invite = spot =>
           button(spot.name, () => {
             const target = { x: spot.x, y: spot.y };
             if (!inviteResident(a, target)) return;
@@ -242,6 +278,8 @@ function phoneContent(app, { text, head, button, go, leave, openEmp }) {
             messageFrom(r.name, spot.name + 'で会おう。先に着いたら待ってるね。');
             closePhone();
           });
+        for (const spot of spots) invite(spot);
+        showStops(invite);
       }
       break;
     }
@@ -304,8 +342,13 @@ function phoneContent(app, { text, head, button, go, leave, openEmp }) {
           else text('現場に近づくと連絡できます。');
         }
       }
-      for (const project of life.projects)
-        text('D' + (project.day + 1) + '　' + areaName(project.i) + ' 復興予定');
+      for (const site of life.street.objects) {
+        if (site.kind !== 'commons') continue;
+        const plan = renewalPlan(site.i);
+        if (!plan && dayNow() - site.finishedDay > 2) continue;
+        const date = plan ? 'D' + (plan.day + 1) + ' 完成予定' : 'D' + (site.finishedDay + 1) + ' 完成';
+        go(date + '　' + areaName(site.i) + '　' + restAreaName(site.i), site);
+      }
       const reports = life.incidents.filter(n => n.outcome || n.id == null).slice(0, 5);
       if (reports.length) head('街の記録');
       for (const report of reports)

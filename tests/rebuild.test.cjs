@@ -2045,3 +2045,782 @@ test('追跡中に第三者が落とした被害品は現場に残り、警察�
   });
   assert.deepEqual(result, [true, true, 1, 100, 0, 0]);
 });
+
+async function touchStreet(t) {
+  const page = await street(t, { touch: true });
+  await page.setViewportSize({ width: 375, height: 667 });
+  await page.evaluate(() => {
+    init(42);
+    play();
+    render();
+  });
+  const client = await page.context().newCDPSession(page);
+  const gesture = (type, ...touchPoints) => client.send('Input.dispatchTouchEvent', { type, touchPoints });
+  const center = async (selector, id = 1) => {
+    const b = await page.locator(selector).boundingBox();
+    return { id, x: b.x + b.width / 2, y: b.y + b.height / 2 };
+  };
+  const origin = await center('#stick');
+  const stickAt = (x, y) => ({ id: 1, x: origin.x + x, y: origin.y + y });
+  const button = (key, id) => center('#touch [data-key="' + key + '"]', id);
+  const tick = n =>
+    page.evaluate(steps => {
+      for (let i = 0; i < steps; i++) update(0.04);
+      updateUI();
+      render();
+      return [p.x, p.y, p.moving, p.running];
+    }, n);
+  return { page, gesture, stickAt, button, tick };
+}
+
+test('タッチ移動は中央で静止し、傾きで歩き・走りを変え、別の指で移動方向へ回避できる', async t => {
+  const { page, gesture, stickAt, button, tick } = await touchStreet(t);
+  const right = stickAt(50, 0);
+  await gesture('touchStart', stickAt(2, 3));
+  const [x, y, moving] = await tick(2);
+  assert.equal(moving, false);
+  await gesture('touchMove', stickAt(0, -20));
+  const [wx, wy, walking, run] = await tick(4);
+  assert.equal(wx, x);
+  assert.ok(walking && !run && y - wy > 0 && y - wy < 24);
+  await gesture('touchMove', right);
+  const [rx, ry, , sprint] = await tick(4);
+  assert.ok(sprint && rx - x > 36 && rx - x < 37);
+  assert.equal(ry, wy);
+  const dodge = await button('space', 2);
+  await gesture('touchStart', right, dodge);
+  assert.equal(await page.evaluate(() => p.evade?.dir), 0);
+  await gesture('touchEnd', dodge);
+  const [after] = await tick(6);
+  assert.ok(after - rx > 63);
+  await gesture('touchCancel');
+  assert.deepEqual((await tick(2)).slice(0, 3), [after, ry, false]);
+  assert.equal(await page.locator('#touch .held').count(), 0);
+  await gesture('touchStart', right);
+  await page.keyboard.press('p');
+  await page.keyboard.press('p');
+  await gesture('touchMove', stickAt(0, -46));
+  assert.deepEqual((await tick(2)).slice(0, 3), [after, ry, false]);
+  await gesture('touchEnd');
+});
+
+test('タッチ運転で直進、曲がりながら加速、制動、後退ができ、降車時に操舵と画面押下が残らない', async t => {
+  const { page, gesture, stickAt, button, tick } = await touchStreet(t);
+  await page.keyboard.press('2');
+  await page.keyboard.press('f');
+  const diagonal = stickAt(-27, -46),
+    brake = await button('space', 2);
+  await gesture('touchStart', stickAt(4, -46));
+  await tick(5);
+  const speed = await page.evaluate(() => p.car.speed);
+  assert.ok(speed > 0);
+  assert.equal(await page.evaluate(() => p.car.steer), 0);
+  await gesture('touchMove', diagonal);
+  await tick(3);
+  const turning = await page.evaluate(() => p.car.speed);
+  assert.ok(turning > speed);
+  assert.ok(await page.evaluate(() => p.car.steer < 0 && p.car.steer > -1));
+  await gesture('touchStart', diagonal, brake);
+  await tick(4);
+  assert.ok(await page.evaluate(n => p.car.braking && p.car.speed < n, turning));
+  await gesture('touchEnd', brake);
+  const reverse = stickAt(0, 46);
+  await gesture('touchMove', reverse);
+  await tick(5);
+  assert.ok(await page.evaluate(() => p.car.speed < 0));
+  const hold = { x: 205, y: 270, id: 3 };
+  await gesture('touchStart', reverse, hold);
+  await page.keyboard.press('f');
+  await gesture('touchMove', diagonal, { ...hold, x: 225 });
+  await tick(8);
+  assert.deepEqual(await page.evaluate(() => [!!p.car, p.moving, mouse.active, mouse.down, p.ammo, wanted]), [
+    false,
+    false,
+    false,
+    false,
+    12,
+    0
+  ]);
+  await gesture('touchEnd');
+});
+
+test('方向ボタンの設定を再読込し、指を滑らせて方向を変えても同じキーのキーボード入力を消さない', async t => {
+  const { page, gesture, button, tick } = await touchStreet(t);
+  await page.locator('#phoneButton').tap();
+  await page.locator('#apps').getByText('SETTINGS', { exact: true }).tap();
+  await page.getByText(/移動.*スティック/).tap();
+  await page.reload();
+  await page.keyboard.press('Enter');
+  assert.equal(await page.locator('#stick').isVisible(), false);
+  const up = await button('w'),
+    right = await button('d');
+  const [x, y] = await tick(1);
+  await gesture('touchStart', up);
+  assert.deepEqual((await tick(4)).slice(0, 2), [x, y - 24]);
+  await gesture('touchMove', right);
+  assert.deepEqual((await tick(4)).slice(0, 2), [x + 24, y - 24]);
+  await page.keyboard.down('d');
+  await gesture('touchEnd');
+  assert.deepEqual((await tick(1)).slice(0, 2), [x + 30, y - 24]);
+  await page.keyboard.up('d');
+  assert.equal((await tick(1))[2], false);
+});
+
+test('手動照準は別の指を離しても継続し、指を離すかメニューを開くと止まる', async t => {
+  const { page, gesture, stickAt, tick } = await touchStreet(t);
+  await page.keyboard.press('2');
+  const point = { id: 2, x: 205, y: 270 },
+    left = stickAt(-30, 0);
+  await gesture('touchStart', point, left);
+  await gesture('touchEnd', left);
+  await tick(7);
+  assert.deepEqual(await page.evaluate(() => [mouse.active, mouse.down, p.ammo]), [true, true, 10]);
+  await gesture('touchEnd');
+  await tick(8);
+  assert.deepEqual(await page.evaluate(() => [mouse.active, mouse.down, p.ammo]), [false, false, 10]);
+  await gesture('touchStart', point);
+  await page.keyboard.press('m');
+  await page.keyboard.press('Escape');
+  await gesture('touchMove', { ...point, x: 225 });
+  await tick(8);
+  assert.deepEqual(await page.evaluate(() => [mode, mouse.active, mouse.down, p.ammo]), [
+    'play',
+    false,
+    false,
+    9
+  ]);
+  await gesture('touchEnd');
+});
+
+test('自動照準で通行人・同じ組織の人を選ばず、手前にいる人を巻き込まずに敵を殴る', async t => {
+  const { page } = await touchStreet(t);
+  const fire = page.locator('#touch [data-key="fire"]');
+  await page.evaluate(() => {
+    people = [actor(p.x + 24, p.y + 8)];
+    member = 1;
+    const ally = cityActor({ x: p.x + 25, y: p.y - 9 }, member, 'fighter');
+    Object.assign(ally, { alertUntil: time + 1, sight: true });
+    p.dir = Math.PI;
+  });
+  await fire.tap();
+  assert.deepEqual(await page.evaluate(() => [people.map(a => a.hp), wanted, p.cool]), [[65, 85], 0, 0]);
+  await page.evaluate(() => {
+    const enemy = cityActor({ x: p.x + 39, y: p.y }, 0, 'fighter');
+    Object.assign(enemy, { alertUntil: time + 1, sight: true });
+  });
+  await fire.tap();
+  assert.deepEqual(await page.evaluate(() => [people.map(a => a.hp), p.dir, p.cool]), [
+    [65, 85, 61],
+    0,
+    0.37
+  ]);
+});
+
+test('自動照準で壁や車、通行人、散弾の広がりを考慮し、長押しの次弾も発射直前に確認する', async t => {
+  const { page, gesture, button } = await touchStreet(t);
+  const fire = await button('fire');
+  const blocked = async () => {
+    await gesture('touchStart', fire);
+    await gesture('touchEnd');
+    assert.deepEqual(
+      await page.evaluate(() => [p.ammo, p.shotAmmo, wanted, bullets.length, keys.has('fire')]),
+      [12, 6, 0, 0, false]
+    );
+  };
+  await page.evaluate(() => {
+    equip(2);
+    p.hasShot = true;
+    p.shotAmmo = 6;
+    people = [];
+    cars = [];
+    const enemy = cityActor({ x: p.x, y: p.y - 115 }, 0, 'fighter');
+    Object.assign(enemy, { alertUntil: time + 1, sight: true });
+    buildings.push({ x: p.x - 40, y: p.y - 65, w: 80, h: 20 });
+  });
+  await blocked();
+  await page.evaluate(() => {
+    buildings.pop();
+    cars.push(vehicle(p.x, p.y - 60, 0, 'white'));
+  });
+  await blocked();
+  await page.evaluate(() => {
+    cars = [];
+    people.push(actor(p.x, p.y - 58));
+  });
+  await blocked();
+  await page.evaluate(() => {
+    equip(3);
+    people[1].x += 21;
+  });
+  await blocked();
+  await page.evaluate(() => equip(2));
+  await gesture('touchStart', fire);
+  assert.deepEqual(await page.evaluate(() => [p.ammo, bullets.length, p.dir]), [11, 1, -Math.PI / 2]);
+  await page.evaluate(() => {
+    people[1].x = p.x;
+    for (let i = 0; i < 7; i++) {
+      time += 0.04;
+      updateWorld(0.04);
+    }
+  });
+  assert.deepEqual(await page.evaluate(() => [p.ammo, keys.has('fire')]), [11, false]);
+  await gesture('touchEnd');
+});
+
+test('小画面の速度と燃料・車体・道案内が操作パネルに隠れない', async t => {
+  const { page } = await touchStreet(t);
+  await page.keyboard.press('f');
+  await page.evaluate(() => {
+    waypoint = { x: 800, y: 800 };
+    career.hunger = 12;
+    updateUI();
+  });
+  for (const [width, height] of [
+    [320, 568],
+    [375, 667],
+    [568, 320],
+    [844, 390]
+  ]) {
+    await page.setViewportSize({ width, height });
+    for (const large of [false, true]) {
+      const result = await page.evaluate(large => {
+        document.body.classList.toggle('largeText', large);
+        const el = $('streetStatus'),
+          r = el.getBoundingClientRect();
+        const blocked = [...document.querySelectorAll('#touch button,#stick')].filter(b => {
+          const a = b.getBoundingClientRect();
+          return a.width && a.left < r.right && a.right > r.left && a.top < r.bottom && a.bottom > r.top;
+        });
+        return [
+          r.width > 0 && r.left >= 0 && r.right <= innerWidth && el.scrollWidth <= el.clientWidth + 1,
+          /km\/h.*燃料.*車体.*案内/.test(el.textContent),
+          blocked.length
+        ];
+      }, large);
+      assert.deepEqual(result, [true, true, 0], width + ' / ' + large);
+    }
+  }
+});
+
+test('小画面の武器と装填に装備・残弾が表示され、乗車中には車両とライトに切り替わる', async t => {
+  const { page, tick } = await touchStreet(t);
+  const swap = page.locator('#touch [data-key="weapon"]'),
+    reload = page.locator('#touch [data-key="r"]');
+  const read = async () => [
+    await swap.getAttribute('data-detail'),
+    await reload.getAttribute('data-detail'),
+    await reload.isEnabled()
+  ];
+  assert.deepEqual(await read(), ['素手', null, false]);
+  await swap.tap();
+  await tick(1);
+  assert.deepEqual(await read(), ['拳銃', '12/60', true]);
+  await page.touchscreen.tap(205, 270);
+  await tick(1);
+  assert.deepEqual(await read(), ['拳銃', '11/60', true]);
+  await reload.tap();
+  await tick(1);
+  assert.deepEqual(await read(), ['拳銃', '装填中', false]);
+  await page.locator('#touch [data-key="f"]').tap();
+  assert.deepEqual(await read(), [null, null, true]);
+  assert.deepEqual([await swap.innerText(), await reload.innerText()], ['車両', 'ライト']);
+});
+
+test('クリニック脇の立ち話に加わり、地図に記した凧の丘を実際に訪ねてから感想を伝える', async t => {
+  const page = await street(t, { touch: true });
+  await page.setViewportSize({ width: 375, height: 667 });
+  await page.evaluate(() => {
+    init(42);
+    play();
+  });
+  const walk = async (key, frames) => {
+    if (key) {
+      await page.keyboard.down('Shift');
+      await page.keyboard.down(key);
+    }
+    await page.evaluate(n => {
+      for (let i = 0; i < n; i++) update(0.04);
+      updateUI();
+      render();
+    }, frames);
+    if (key) {
+      await page.keyboard.up(key);
+      await page.keyboard.up('Shift');
+    }
+  };
+  const tap = name => page.getByRole('button', { name, exact: true }).tap();
+  await walk('d', 60);
+  await walk('w', 30);
+  await walk('', 40);
+  assert.match(await page.locator('#prompt').innerText(), /立ち話/);
+  await page.keyboard.press('t');
+  await tap('立ち話に加わる');
+  assert.deepEqual(
+    await page.evaluate(() =>
+      [people[5], people[6]].map(a => [life.residents[a.residentId].met, a.chat.joined])
+    ),
+    [
+      [1, true],
+      [1, true]
+    ]
+  );
+  assert.equal(await page.getByText('凧の丘 に行ったと伝える').count(), 0);
+  await tap('凧の丘 を地図に記す');
+  assert.deepEqual(await page.evaluate(() => [waypoint, life.street.discoveries.includes('seen-2')]), [
+    { x: 1500, y: 397 },
+    false
+  ]);
+  await walk('d', 42);
+  assert.equal(await page.evaluate(() => life.street.discoveries.includes('seen-2')), true);
+  await walk('a', 42);
+  await page.keyboard.press('t');
+  await tap('凧の丘 に行ったと伝える');
+  assert.match(await page.locator('#lifeBody').innerText(), /手ぶらでも風の音/);
+  assert.equal(await page.getByText('凧の丘 に行ったと伝える').count(), 0);
+  assert.equal(await page.getByText('立ち話に加わる').count(), 0);
+  assert.deepEqual(
+    await page.evaluate(() => [cash, stats.earned, stats.jobs, life.residents['street-5'].friend]),
+    [250, 0, 0, 0]
+  );
+});
+
+test('住民は店内からも見えない場所で出会い、保存後も同じ相手に返事をして歩道へ戻る', async t => {
+  const page = await street(t);
+  const result = await page.evaluate(() => {
+    init(42);
+    play();
+    enterBuilding(facilities[0]);
+    const pair = () => people.find(a => a.chat?.lead && life.residents[a.residentId].block === 1);
+    for (let i = 0; i < 300 && !pair(); i++) update(0.04);
+    const a = pair(),
+      b = chatPeer(a);
+    const start = [a.x, a.y, b.x, b.y];
+    const initial = [
+      a.speech.text,
+      !!b.speech,
+      Math.abs(wrap(a.dir - ang(a, b))) < 0.01,
+      Math.abs(wrap(b.dir - ang(b, a))) < 0.01
+    ];
+    const save = snapshotWorld();
+    function finish() {
+      for (let i = 0; i < 90; i++) update(0.04);
+      const first = pair(),
+        second = chatPeer(first);
+      const reply = [first.id, second.id, first.x, first.y, second.x, second.y, second.speech.text];
+      for (let i = 0; i < 150; i++) update(0.04);
+      return [
+        reply,
+        !!first.chat,
+        !!second.chat,
+        dist(first, { x: start[0], y: start[1] }) > 15,
+        dist(second, { x: start[2], y: start[3] }) > 15,
+        !!scene,
+        rngState
+      ];
+    }
+    const normal = finish();
+    restoreSnapshot(parseSnapshot(save));
+    return { start, initial, normal, resumed: finish() };
+  });
+  assert.deepEqual(result.initial, ['凧、返してもらえた？', false, true, true]);
+  assert.deepEqual(result.normal, result.resumed);
+  assert.deepEqual(result.normal[0].slice(2), [...result.start, 'まだ木と交渉中。']);
+  assert.deepEqual(result.normal.slice(1, 6), [false, false, true, true, true]);
+});
+
+test('立ち話が同行・救援・危険に優先せず、割り込んだ後に遅れた返事をしない', async t => {
+  const page = await street(t);
+  const result = await page.evaluate(() => {
+    const checks = [];
+    for (const interrupt of ['invite', 'rescue', 'panic', 'death']) {
+      init(42);
+      play();
+      for (let i = 0; i < 130; i++) update(0.04);
+      const a = people[5],
+        b = chatPeer(a);
+      if (interrupt === 'invite') {
+        Object.assign(life.residents[a.residentId], { contact: true, met: 1, friend: 14 });
+        inviteResident(a);
+      } else if (interrupt === 'rescue') {
+        const e = spawnCityEvent('aid', 1);
+        Object.assign(e.victim, { x: a.x + 10, y: a.y });
+        e.remaining -= 2;
+        respondToIncident(e, 0.1);
+      } else if (interrupt === 'panic') a.panic = 10;
+      else hurt(a, 100);
+      for (let i = 0; i < 90; i++) update(0.04);
+      checks.push([
+        !!a.chat,
+        !!b.chat,
+        !!b.speech?.casual,
+        interrupt === 'invite'
+          ? companion() === a
+          : interrupt === 'rescue'
+          ? a.attention?.kind === 'help'
+          : interrupt === 'panic'
+          ? a.panic > 0
+          : a.dead
+      ]);
+    }
+    return checks;
+  });
+  assert.deepEqual(
+    result,
+    Array.from({ length: 4 }, () => [false, false, false, true])
+  );
+});
+
+test('避難先と次の角の間に建物があっても、住民は壁に止まらず歩道の周回に戻る', async t => {
+  const page = await street(t);
+  assert.deepEqual(
+    await page.evaluate(() => {
+      init(42);
+      play();
+      const a = people[4];
+      Object.assign(a, { x: 902, y: 464, idx: 1, state: 'flee', panic: 0 });
+      const hidden = !los(a, a.route[1]);
+      let searched = false,
+        collision = false;
+      for (let i = 0; i < 180 && a.idx === 1; i++) {
+        time += 0.16;
+        walkPeople([a], 0.16);
+        if (a.detour?.length) searched = true;
+        if (blocked(a.x, a.y, a.r)) collision = true;
+      }
+      return [hidden, searched, collision, a.idx, a.state];
+    }),
+    [true, true, false, 2, 'walk']
+  );
+});
+
+test('小画面では画面外の声が枠を使わず、手前の三人を優先して読める大きさで表示する', async t => {
+  const page = await street(t, { touch: true });
+  await page.setViewportSize({ width: 320, height: 568 });
+  const boxes = await page.evaluate(() => {
+    resize();
+    people = [];
+    cars = [];
+    for (const x of [340, 80, -70, 60, 40]) {
+      const a = actor(p.x + x, p.y);
+      people.push(a);
+      talkBubble(a, '荷物を届けてきたよ。');
+    }
+    render();
+    return voiceBoxes().map(b => [
+      Math.abs(b.a.x - p.x),
+      b.size,
+      b.x - b.width / 2,
+      b.x + b.width / 2,
+      b.y,
+      b.height
+    ]);
+  });
+  assert.deepEqual(
+    boxes.map(b => b[0]),
+    [40, 60, 70]
+  );
+  for (const [, size, left, right, y, h] of boxes) {
+    assert.ok(size >= 12 && left >= 0 && right <= 320 && y - h / 2 >= 0 && y + h / 2 <= 568);
+    assert.equal(boxes.filter(b => Math.abs(b[4] - y) < h).length, 1);
+  }
+});
+
+test('住民の相談で復興を支援し、ニュースの案内から現場を訪れ、完成後に待ち合わせる', async t => {
+  const page = await street(t);
+  const key = k => page.keyboard.press(k);
+  const button = name => page.getByRole('button', { name });
+  await page.evaluate(() => {
+    init(42);
+    play();
+    Object.assign(life.residents['street-1'], { met: 1, friend: 10, contact: true });
+    Object.assign(life.districts[0], { safety: 30, trade: 30 });
+    strategyDay(0);
+    openPhone('messages');
+  });
+  page.once('dialog', dialog => dialog.accept());
+  await button(/商店街を支援 \$85/).click();
+  assert.deepEqual(
+    await page.evaluate(() => {
+      const again = beginRenewal(0, 180);
+      phoneScreen('news');
+      return [cash, again, life.projects, life.residents['street-1'].friend];
+    }),
+    [165, false, [{ i: 0, day: 2 }], 24]
+  );
+  await button(/D3 完成予定.*時守り/).click();
+  assert.equal(
+    await page.evaluate(() => {
+      Object.assign(p, waypoint);
+      return actionNear()?.object === renewalSite(0);
+    }),
+    true
+  );
+  await key('e');
+  assert.match(await page.locator('#lifeBody').innerText(), /工程表.*D1 着工.*D2 組み立て.*D3 完成/);
+  assert.equal(await page.locator('#lifeBody button').count(), 0);
+  await key('Escape');
+  assert.deepEqual(
+    await page.evaluate(() => {
+      time = 310;
+      advancePassive(0.1);
+      const site = renewalSite(0);
+      const pending = [site.finishedDay == null, life.street.discoveries.includes(site.id)];
+      openPhone('contacts');
+      return pending;
+    }),
+    [true, false]
+  );
+  assert.equal(await button(/時守りのベンチ/).count(), 0);
+  assert.deepEqual(
+    await page.evaluate(() => {
+      closePhone();
+      restoreSnapshot(parseSnapshot(snapshotWorld()));
+      time = (2 * 1440 - 1060) / 3 - 0.05;
+      // Compare with an unfunded block to exclude normal morning recovery.
+      const [d, control] = life.districts;
+      for (const block of [d, control]) Object.assign(block, { safety: 30, trade: 30 });
+      advancePassive(0.1);
+      finishRenewals(2);
+      return [
+        dayNow(),
+        renewalSite(0).finishedDay,
+        life.projects.length,
+        d.safety - control.safety,
+        d.trade - control.trade
+      ];
+    }),
+    [2, 2, 0, 12, 16]
+  );
+  await key('e');
+  await button(/ベンチでひと休み/).click();
+  assert.equal(await page.evaluate(() => p.seat), 'commons-0');
+  await key('e');
+  await page.evaluate(() => openPhone('map'));
+  await button(/時守りのベンチ/).click();
+  await page.evaluate(() => openPhone('contacts'));
+  await button(/時守りのベンチ/).click();
+  assert.deepEqual(
+    await page.evaluate(() => {
+      const o = renewalSite(0);
+      return [mode, life.company.mode, dist(waypoint, o), dist(life.company.destination, o)];
+    }),
+    ['play', 'meet', 0, 0]
+  );
+});
+
+test('地区情報から着工した街区は未回答の相談を無償で整理し、重ねて支援できない', async t => {
+  const page = await street(t);
+  await page.evaluate(() => {
+    init(42);
+    play();
+    cash = 600;
+    life.visits = [0];
+    member = 0;
+    Object.assign(gangRecord(0), { days: [0, 1, 2, 3, 4], types: { courier: 3, patrol: 2 } });
+    gangXP[0] = 180;
+    reputation[0] = 55;
+    offer('friend', 'street-1', '時計屋の相談', '復興', '商店街を支援', 85);
+    offer('friend', 'street-4', '隣町の相談', '復興', '商店街を支援', 85);
+  });
+  await page.keyboard.press('b');
+  await page.locator('#empTabs [data-tab="district"]').click();
+  const support = page.getByRole('button', { name: /復興を支援.*時守り/ });
+  await support.click();
+  assert.equal(await support.count(), 0);
+  assert.deepEqual(
+    await page.evaluate(() => {
+      offer('friend', 'street-1', '古い相談', '復興', '商店街を支援', 85);
+      resolveOffer(
+        life.offers.find(o => o.subject === 'street-1'),
+        true
+      );
+      return [cash, life.projects, life.offers.map(o => o.subject), life.residents['street-1'].friend];
+    }),
+    [420, [{ i: 0, day: 2 }], ['street-4'], 0]
+  );
+  await page.getByRole('button', { name: /時守り.*地図に記す/ }).click();
+  assert.equal(await page.evaluate(() => mode === 'play' && dist(waypoint, renewalSite(0)) === 0), true);
+});
+
+test('旧セーブで支払った工事を引き継ぎ、再整備しても同じ休憩所と壁画を残す', async t => {
+  const page = await street(t);
+  assert.deepEqual(
+    await page.evaluate(() => {
+      init(42);
+      play();
+      life.projects = [
+        { i: 13, day: 2 },
+        { i: 13, day: 3 }
+      ];
+      Object.assign(life.districts[13], { safety: 30, trade: 30 });
+      restoreSnapshot(parseSnapshot(snapshotWorld()));
+      const initial = renewalSite(13).finishedDay == null && cash === 250;
+      time = 960;
+      strategyDay(2);
+      const q = renewalSite(13);
+      p.x = q.x;
+      p.y = q.y;
+      interact();
+      const during = $('lifeBody').textContent.includes('整備中もご利用');
+      $('lifeBody').querySelectorAll('button')[1].click();
+      restoreSnapshot(parseSnapshot(snapshotWorld()));
+      time += 480;
+      strategyDay(3);
+      const d = life.districts[13];
+      const prior = [d.safety, d.trade];
+      const started = beginRenewal(13, 180);
+      const double = beginRenewal(13, 180);
+      time += 960;
+      strategyDay(5);
+      restoreSnapshot(parseSnapshot(snapshotWorld()));
+      return [
+        initial,
+        during,
+        prior,
+        started,
+        double,
+        cash,
+        renewalSite(13).sunset,
+        renewalSite(13).finishedDay,
+        life.street.objects.filter(o => o.kind === 'commons').length
+      ];
+    }),
+    [true, true, [54, 62], true, false, 70, true, 5, 1]
+  );
+});
+
+test('全20街区の休憩所を歩道から調べて座れ、通行人は南北どちらからも横を通過する', async t => {
+  const page = await street(t);
+  const checks = await page.evaluate(() => {
+    init(42);
+    play();
+    cash = 3600;
+    for (const i of blocks.keys()) beginRenewal(i, 180);
+    time = 960;
+    finishRenewals(dayNow());
+    const a = people.find(localWalker);
+    return blocks.map((b, i) => {
+      const site = renewalSite(i);
+      let ok = site && blockId(site) === i && !blocked(site.x, site.y, p.r);
+      const route = blockRoute(b);
+      for (const side of [1, 2]) {
+        const end = route[3 - side];
+        Object.assign(a, route[side]);
+        a.x -= 10;
+        let minGap = Infinity;
+        for (let step = 0; step < 100 && dist(a, end) > 12; step++) {
+          returnToRoute(a, end, 0.1);
+          if (Math.abs(a.y - site.y) < 45) minGap = Math.min(minGap, a.x - site.x);
+        }
+        ok &&= minGap >= 20 && minGap < 27 && dist(a, end) <= 12;
+      }
+      p.x = b.x + b.w - 4;
+      p.y = site.y;
+      cam.x = p.x;
+      cam.y = p.y;
+      render();
+      if (actionNear()?.object !== site) return false;
+      interact();
+      $('lifeBody').querySelector('button').click();
+      ok &&= p.seat === site.id && dist(p, site) === 0 && !blocked(p.x, p.y, p.r);
+      interact();
+      return ok && !p.seat && cash === 0;
+    });
+  });
+  assert.deepEqual(checks, Array(20).fill(true));
+});
+
+test('地区ごとの休憩所で遊び、花と壁画は保存、鐘の音には手の空いた通行人が反応する', async t => {
+  const page = await street(t);
+  const results = await page.evaluate(() => {
+    init(42);
+    play();
+    cash = 1100;
+    for (const i of [0, 1, 6, 13, 14, 17]) beginRenewal(i, 180);
+    time = 960;
+    finishRenewals(dayNow());
+    const [waiting, passing] = people.filter(availableWitness);
+    const visit = i => {
+      const o = renewalSite(i);
+      p.x = o.x + 20;
+      p.y = o.y;
+      cam.x = p.x;
+      cam.y = p.y;
+      interact();
+      return $('lifeBody').querySelectorAll('button')[1];
+    };
+    const checks = [];
+    for (const [i, action, app] of [
+      [0, '風鈴を鳴らす'],
+      [1, '花壇に水をやる'],
+      [6, '地元紙を読む', 'news'],
+      [13, '壁画を塗り替える'],
+      [14, '出航ベルを鳴らす'],
+      [17, '選局する', 'radio']
+    ]) {
+      const button = visit(i);
+      if (i === 14) {
+        for (const a of [waiting, passing]) {
+          a.x = p.x + 10;
+          a.y = p.y + 25;
+        }
+        talkBubble(waiting, '会話中');
+      }
+      checks.push(button.textContent === action);
+      button.click();
+      if (app) {
+        checks.push(mode === 'phone' && phoneTab === app);
+        closePhone();
+      } else if (i !== 13) {
+        checks.push(visit(i).disabled);
+        closeLife();
+      }
+      if (i === 14) checks.push(waiting.speech.text === '会話中' && passing.speech?.text.includes('乗せて'));
+      render();
+    }
+    restoreSnapshot(parseSnapshot(snapshotWorld()));
+    checks.push(renewalSite(13).sunset === true, renewalSite(1).watered === dayNow(), cash === 20);
+    time += 480;
+    checks.push(!visit(1).disabled);
+    return checks;
+  });
+  assert.deepEqual(results, Array(16).fill(true));
+});
+
+test('小画面でも20か所の休憩所を必要な人の欄だけ開いて待ち合わせできる', async t => {
+  const page = await street(t, { touch: true });
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.evaluate(() => {
+    init(42);
+    play();
+    cash = 3600;
+    for (const i of blocks.keys()) beginRenewal(i, 180);
+    time = 960;
+    finishRenewals(dayNow());
+    for (const i of blocks.keys()) discoverStreet(renewalSite(i).id);
+    for (const id of ['street-1', 'street-2'])
+      Object.assign(life.residents[id], { contact: true, met: 1, friend: 14 });
+    openPhone('contacts');
+  });
+  const toggles = page.getByRole('button', { name: /訪れた休憩所/ });
+  assert.equal(await toggles.count(), 2);
+  const places = page.locator('#apps div button');
+  assert.equal(await places.count(), 0);
+  await toggles.last().tap();
+  assert.equal(await places.count(), 20);
+  assert.deepEqual(
+    await page.evaluate(() => [
+      document.activeElement.textContent.includes('時守り'),
+      $('apps').scrollWidth <= $('apps').clientWidth
+    ]),
+    [true, true]
+  );
+  await toggles.last().tap();
+  assert.equal(await places.count(), 0);
+  await toggles.first().tap();
+  await places.last().tap();
+  assert.deepEqual(
+    await page.evaluate(() => [mode, life.company.id, dist(life.company.destination, renewalSite(19))]),
+    ['play', 'street-1', 0]
+  );
+});

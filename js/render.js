@@ -315,7 +315,8 @@ function drawActor(a, player = false, showName = false) {
   const seated = player
     ? a.seat
     : (a.working || a.attention?.kneel || (!a.attention && a.routine?.pose === 'sit')) && !a.panic;
-  let step = seated || (player && !a.moving) ? 0 : Math.sin(a.step * 0.13) * (player && a.running ? 5 : 3);
+  let step =
+    seated || a.chat || (player && !a.moving) ? 0 : Math.sin(a.step * 0.13) * (player && a.running ? 5 : 3);
   circ(3, 4, 13, '#1c30304f');
   rect((seated ? 6 : -9) + step, -6, 10, 5, '#374745');
   rect((seated ? 6 : -9) - step, 1, 10, 5, '#374745');
@@ -325,6 +326,7 @@ function drawActor(a, player = false, showName = false) {
   circ(4, 0, 5.5, player ? '#d0b19a' : '#c3a58b');
   drawLocalOutfit(a);
   if (a.serviceRole) drawResponseGear(a);
+  if (a.chat && !a.panic) drawGreeting(a, c);
   if (a.attention && !a.panic) {
     if (a.attention.kind === 'call') rect(3, -9, 7, 4, '#92def1');
     else if (a.attention.kneel) rect(8, -7, 10, 14, '#f0e4c4');
@@ -613,7 +615,7 @@ function renderWorld() {
           'center',
           800
         );
-      if (life.projects.some(plan => plan.i === i))
+      if (hudFull && renewalPlan(i))
         txt('復興工事中', block.x + 220, block.y + 39, '#f4d579', 11, 'center');
     }
     for (let b of facilities)

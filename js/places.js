@@ -295,9 +295,8 @@ function placePanel(place, add, button) {
   add(place.history);
   add((place.i === 5 ? showNight() != null : isEvening()) ? place.night : place.day);
   if (place.i === 5) exhibitionMenu(add, button);
-  if (life.projects.some(plan => plan.i === place.i))
-    add('地域の復興計画が進行中。近所の掲示板に工程表が貼られている。');
-  else if (d.safety < 46) add('夜の早じまいにご注意ください。');
+  renewalGuide(place.i, button, closeLife);
+  if (d.safety < 46) add('夜の早じまいにご注意ください。');
   const other = placeByBlock.get(place.link);
   button('次の手がかり　' + other.name + ' を地図に記す', () => {
     waypoint = { x: other.x, y: other.y };
@@ -308,6 +307,8 @@ function flagNearPlaces() {
   if (scene) return;
   for (const place of landmarks) {
     if (dist(place, p) < 120) {
+      life.street.visitedAt ??= {};
+      life.street.visitedAt[place.i] = time;
       const id = 'seen-' + place.i;
       if (!life.street.discoveries.includes(id)) {
         life.street.discoveries.push(id);

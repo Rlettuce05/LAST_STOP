@@ -316,6 +316,7 @@ function enterExit() {
         p.x = x;
         p.y = y;
         p.car = null;
+        clearControls();
         v.driver = null;
         v.traffic = false;
         v.speed = 0;
@@ -349,6 +350,7 @@ function enterExit() {
   if (life.street.exhibit?.car === v.id) life.street.exhibit = null;
   p.evade = null;
   p.car = v;
+  clearControls();
   p.x = v.x;
   p.y = v.y;
   p.reload = 0;
@@ -429,18 +431,18 @@ function carUpdate(v, dt) {
   if (player) {
     v.fuel ??= 100;
     v.fuel = Math.max(0, v.fuel - (Math.abs(v.speed) * dt) / FUEL_DISTANCE);
-    let gas = v.fuel > 0 && (keys.has('w') || keys.has('arrowup')),
-      back = v.fuel > 0 && (keys.has('s') || keys.has('arrowdown')),
-      turn =
-        (keys.has('d') || keys.has('arrowright') ? 1 : 0) - (keys.has('a') || keys.has('arrowleft') ? 1 : 0);
+    const { x: turn, y } = movementInput();
+    const gas = v.fuel > 0 ? Math.max(0, -y) : 0;
+    const back = v.fuel > 0 ? Math.max(0, y) : 0;
     const [power, steering, limit] = handling[v.kind] || handling.sedan;
     const condition = 0.62 + 0.38 * clamp(v.hp / 100, 0, 1);
     const surface = groundAt(v),
       traction = surface === 'grass' ? 0.56 : surface === 'paving' ? 0.86 : 1;
     const brake = keys.has('space');
-    if (gas && !brake) v.speed += power * condition * traction * dt;
+    if (gas && !brake) v.speed += gas * power * condition * traction * dt;
     if (back && !brake)
-      v.speed -= v.speed > 0 ? Math.min(v.speed, 460 * dt * traction) : power * 0.56 * dt * traction;
+      v.speed -=
+        v.speed > 0 ? Math.min(v.speed, back * 460 * dt * traction) : back * power * 0.56 * dt * traction;
     v.speed *= Math.pow(brake ? 0.012 : gas || back ? 0.85 : 0.24, dt);
     if (brake && Math.abs(v.speed) < 4) v.speed = 0;
     const max = keys.has('shift') ? 55 : limit * condition * traction;
@@ -459,7 +461,7 @@ function carUpdate(v, dt) {
       (v.slip ? 1.72 : 1);
     v.travelDir ??= v.dir;
     v.travelDir += wrap(v.dir - v.travelDir) * (1 - Math.exp(-(v.slip ? 3.1 : 18) * traction * dt));
-    v.braking = brake || (back && v.speed > 0);
+    v.braking = brake || (back > 0 && v.speed > 0);
     if (!v.fuel && !v.warned) {
       v.warned = true;
       feed('ガス欠 / [L] 車両・ロードサービス', true);
@@ -537,6 +539,7 @@ function carUpdate(v, dt) {
       v.driver = null;
       v.speed = 0;
       p.car = null;
+      clearControls();
       p.x = clamp(v.x + 35, 15, WW - 15);
       p.y = v.y;
       if (blocked(p.x, p.y, p.r)) {
@@ -570,6 +573,7 @@ function orderService(v, kind) {
   if (!pay(item.cost)) return false;
   if (p.car === v) {
     p.car = null;
+    clearControls();
     v.driver = null;
   }
   v.speed = 0;

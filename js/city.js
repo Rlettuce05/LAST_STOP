@@ -101,8 +101,7 @@ function play() {
 function pause() {
   if (mode === 'play') {
     mode = 'pause';
-    keys.clear();
-    mouse.down = false;
+    clearControls();
     showOverlay('PAUSED', 'PAUSED.', '街の時間を停止しています。', '再開');
   } else if (mode === 'pause') play();
 }

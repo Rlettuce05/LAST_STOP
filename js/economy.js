@@ -396,8 +396,7 @@ function empOpen() {
   if (mode !== 'play') return;
   mode = 'emp';
   empTab = 'business';
-  keys.clear();
-  mouse.down = false;
+  clearControls();
   $('empOverlay').classList.remove('hidden');
   empRender();
 }
@@ -406,7 +405,7 @@ function empClose() {
   if (mode !== 'emp') return;
   mode = 'play';
   $('empOverlay').classList.add('hidden');
-  keys.clear();
+  clearControls();
   updateUI();
 }
 

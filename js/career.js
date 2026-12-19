@@ -194,8 +194,7 @@ function careerOpen() {
   if (mode !== 'play') return;
   mode = 'career';
   careerMenuOpen = true;
-  keys.clear();
-  mouse.down = false;
+  clearControls();
   $('careerOverlay').classList.remove('hidden');
   careerMenuRender();
 }
@@ -204,7 +203,7 @@ function careerClose() {
   if (mode !== 'career') return;
   mode = 'play';
   careerMenuOpen = false;
-  keys.clear();
+  clearControls();
   $('careerOverlay').classList.add('hidden');
   updateUI();
 }
@@ -690,6 +689,7 @@ function careerEnd(reason, bad = false, returned = false) {
       s.vehicle.driver = null;
       s.vehicle.speed = 0;
       p.car = null;
+      clearControls();
       let v = s.vehicle;
       for (let sign of [1, -1]) {
         let q = {
@@ -929,8 +929,7 @@ function recordShift({ site, bad, count, reason, pay }) {
 function startWorkChallenge(c, s) {
   if (mode !== 'play') return;
   mode = 'work';
-  keys.clear();
-  mouse.down = false;
+  clearControls();
   let index = s.taskIndex ?? s.count % 3,
     task = {
       title: s.label,
@@ -1096,7 +1095,7 @@ function endWork(ok) {
   if (!t) return;
   workChallenge = null;
   mode = 'play';
-  keys.clear();
+  clearControls();
   $('workOverlay').classList.add('hidden');
   let elapsed = clamp((performance.now() - t.start) / 1000, 2, 20);
   advancePassive(elapsed);

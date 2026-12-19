@@ -352,72 +352,16 @@ addEventListener('keydown', e => {
   if (['space', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'tab', 'enter'].includes(k))
     e.preventDefault();
   if (e.repeat) return;
-  if (mode === 'play') keys.add(k);
+  if (mode === 'play') keyboardDown(k);
   keyAction(k);
 });
 
-addEventListener('keyup', e => keys.delete(e.key === ' ' ? 'space' : e.key.toLowerCase()));
+addEventListener('keyup', e => keyboardUp(e.key === ' ' ? 'space' : e.key.toLowerCase()));
 
 addEventListener('blur', () => {
-  keys.clear();
-  mouse.down = false;
+  clearControls();
   if (mode === 'play') pause();
 });
-
-canvas.addEventListener('pointermove', e => {
-  mouse.x = e.clientX;
-  mouse.y = e.clientY;
-  mouse.active = true;
-});
-
-canvas.addEventListener('pointerdown', e => {
-  if (e.button !== 0 || mode !== 'play') return;
-  mouse.x = e.clientX;
-  mouse.y = e.clientY;
-  mouse.active = true;
-  mouse.down = true;
-  canvas.setPointerCapture(e.pointerId);
-  pressAttack();
-});
-
-addEventListener('pointerup', () => (mouse.down = false));
-
-addEventListener('pointercancel', () => (mouse.down = false));
-
-canvas.addEventListener('contextmenu', e => e.preventDefault());
-
-for (let b of document.querySelectorAll('[data-key]')) {
-  let k = b.dataset.key;
-  // A tap handled on pointerdown must not also click a newly opened menu underneath it.
-  b.addEventListener('touchstart', e => e.preventDefault(), { passive: false });
-  b.addEventListener('pointerdown', e => {
-    e.preventDefault();
-    if (mode !== 'play') return;
-    b.setPointerCapture(e.pointerId);
-    const driveKey = p.car && drivingButtons[k];
-    if (driveKey) {
-      keyAction(driveKey.key);
-      return;
-    }
-    keys.add(k);
-    keyAction(k);
-    if (k === 'fire' && !p.car) {
-      let a = nearest(
-        worldPeople().filter(
-          a => !a.dead && !a.onBoard && (!life.company || a.residentId !== life.company.id)
-        ),
-        240
-      );
-      if (a) {
-        p.dir = ang(p, a);
-        mouse.active = false;
-      }
-      pressAttack();
-    }
-  });
-  for (let t of ['pointerup', 'pointercancel', 'lostpointercapture'])
-    b.addEventListener(t, () => keys.delete(k));
-}
 
 $('careerClose').onclick = careerClose;
 

@@ -142,7 +142,10 @@ function drawStreet() {
       y = o.y;
     g.save();
     g.translate(x, y);
-    if (o.kind === 'bench') {
+    if (o.kind === 'commons') {
+      g.translate(-6, 0);
+      drawCommons(o);
+    } else if (o.kind === 'bench') {
       rect(-26, -6, 57, 23, '#34383066');
       for (const dx of [-21, 17]) rect(dx, -10, 5, 23, '#314848');
       for (let i = -10; i <= 6; i += 8) {
@@ -186,9 +189,9 @@ function drawStreet() {
       circ(0, 0, 8, '#43595b');
       for (let i = 0; i < 3; i++) circ(i * 4 - 5, i % 2 ? 3 : -2, 2.6, '#9faeaf');
     }
-    const near = !p.car && dist(o, p) < 53;
+    const near = !p.car && dist(o, p) < 49;
     if (!p.seat && !p.car && (near || !st.discoveries.includes(o.id))) {
-      const y = -28 + Math.sin(time * 2.7) * 1.8;
+      const y = (o.kind === 'commons' ? -59 : -28) + Math.sin(time * 2.7) * 1.8;
       const color = near ? '#ffda80' : '#fff3c7';
       circ(0, y, near ? 9 : 5, '#283f43');
       if (near) txt('E', 0, y + 4, color, 11, 'center', 800);
@@ -267,31 +270,89 @@ function drawLocalOutfit(a) {
     rect(5, -4, 7, 8, '#dfebcd');
   }
 }
+function drawGreeting(a, color) {
+  const elapsed = time - a.chat.at;
+  const phase = elapsed - (a.chat.lead ? 0 : 3);
+  if (phase >= 0 && phase < 2.8) {
+    const lift = Math.sin((Math.min(1, phase * 4, (2.8 - phase) * 4) * Math.PI) / 2);
+    const x = 5 + 8 * lift + Math.sin(phase * 10) * 3 * lift;
+    const y = -9 - 8 * lift;
+    line(1, -7, x - 1, y, color, 5);
+    circ(x, y, 3, '#efc29e');
+  } else if (elapsed < 6) {
+    const nod = Math.max(0, Math.sin(elapsed * 5)) * 2;
+    circ(4 + nod, 0, 5.5, '#c3a58b');
+  }
+}
+
+// Position speech in screen pixels so that zooming out doesn't shrink the text.
+function voiceBoxes() {
+  const size = preferences.large ? 15 : Math.max(12, Math.round(12 * zoom));
+  const height = size + 12;
+  const boxes = [];
+  const candidates = (scene ? scene.people : [...people, ...cars])
+    .filter(a => !a.dead && a.speech?.until > time && dist(a, p) <= 440)
+    .sort((a, b) => dist(a, p) - dist(b, p));
+  for (const a of candidates) {
+    const ax = Vw / 2 + (a.x - cam.x) * zoom,
+      ay = Vh / 2 + (a.y - cam.y) * zoom;
+    if (ax < 0 || ax > Vw || ay < 0 || ay > Vh) continue;
+    const width = Math.min(Vw - 16, Array.from(a.speech.text).length * size + 20);
+    const x = clamp(ax, width / 2 + 8, Vw - width / 2 - 8);
+    const peer = chatPeer(a);
+    const side = peer && peer.y < a.y - 15 ? 1 : -1;
+    const offset = 24 * zoom + height / 2 + 8;
+    for (const direction of [side, -side, side * 2, -side * 2]) {
+      const y = ay + direction * offset;
+      if (y < height / 2 + 5 || y > Vh - height / 2 - 5) continue;
+      if (boxes.some(q => Math.abs(q.x - x) < (width + q.width) / 2 + 3 && Math.abs(q.y - y) < height + 3))
+        continue;
+      if (
+        [p, peer].some(
+          n =>
+            n &&
+            Math.abs(Vw / 2 + (n.x - cam.x) * zoom - x) < width / 2 + 12 &&
+            Math.abs(Vh / 2 + (n.y - cam.y) * zoom - y) < height / 2 + 12 * zoom
+        )
+      )
+        continue;
+      boxes.push({ a, x, y, ax, ay, width, height, size });
+      break;
+    }
+    if (boxes.length >= 3) break;
+  }
+  return boxes;
+}
 function drawStreetVoices() {
-  let taken = [];
-  for (const a of scene ? scene.people : [...people, ...cars]) {
-    if (a.dead || !a.speech || a.speech.until < time || dist(a, p) > 440) continue;
-    const width = Array.from(a.speech.text).length * 12 + 20;
-    const x = clamp(a.x, cam.x + (width / 2 + 8 - Vw / 2) / zoom, cam.x + (Vw / 2 - width / 2 - 8) / zoom);
-    let y = a.y - 53;
-    for (const q of taken)
-      if (Math.abs(q.x - x) < (width + q.width) / 2 && Math.abs(q.y - y) < 25) y = q.y - 27;
-    if (taken.length === 3) break;
-    taken.push({ x, y, width });
-    g.fillStyle = '#1c3034ec';
+  const boxes = voiceBoxes();
+  if (!boxes.length) return;
+  g.save();
+  g.translate(cam.x - Vw / (2 * zoom), cam.y - Vh / (2 * zoom));
+  g.scale(1 / zoom, 1 / zoom);
+  for (const { a, x, y, ax, ay, width, height, size } of boxes) {
+    const side = Math.sign(ay - y);
+    const tail = clamp(ax, x - width / 2 + 10, x + width / 2 - 10);
+    const edge = y + side * (height / 2 - 1);
+    const ink = '#172e33f5';
+    g.fillStyle = ink;
     g.beginPath();
-    g.roundRect(x - width / 2, y - 13, width, 24, 8);
+    g.roundRect(x - width / 2, y - height / 2, width, height, 8);
     g.fill();
     poly(
       [
-        [x - 4, y + 10],
-        [x + 4, y + 10],
-        [x, y + 16]
+        [tail - 5, edge],
+        [tail + 5, edge],
+        [ax, edge + 8 * side]
       ],
-      '#1c3034ec'
+      ink
     );
-    txt(a.speech.text, x, y + 4, '#fff2ce', 12, 'center', 650);
+    if (a.chat) circ(ax, ay - side * 16 * zoom, 2.5, '#ffdf94');
+    g.fillStyle = '#fff2ce';
+    g.font = '650 ' + size + 'px system-ui,sans-serif';
+    g.textAlign = 'center';
+    g.fillText(a.speech.text, x, y + size * 0.34, width - 14);
   }
+  g.restore();
 }
 
 function drawHazardLights() {
@@ -371,5 +432,142 @@ function drawIncidentDetails() {
     rect(-9, -5, 18, 5, '#e49551');
     rect(-2, -2, 4, 5, '#fff0ab');
     g.restore();
+  }
+}
+
+function drawCommons(o) {
+  const plan = renewalPlan(o.i),
+    q = quarterAt(o.i),
+    key = quarterKeys[o.i];
+  const ink = '#273c41',
+    gold = '#ffd278',
+    paper = '#fff1ca';
+  rect(-17, -42, 37, 96, '#303e4355');
+  rect(-20, -45, 37, 93, '#d5c4a8');
+  for (let i = 0; i < 7; i++) rect(-19, -44 + i * 13, 35, 12, i % 2 ? '#b7ab91' : '#c4b89f');
+  if (o.finishedDay == null) {
+    // Pallet of slats on the first day, bolted down on the second.
+    const mounting = plan && dayNow() >= plan.day - 1;
+    rect(-14, -20, 28, 45, mounting ? ink : '#76513b');
+    for (let x = -13; x <= 7; x += mounting ? 7 : 5) {
+      rect(x, -20, mounting ? 6 : 4, 42, '#cf8951');
+      rect(x, -20, 2, 42, '#eab776');
+    }
+    if (!mounting) for (const y of [-15, 12]) rect(-15, y, 30, 4, ink);
+    rect(-17, -44, 30, 22, ink);
+    rect(-15, -42, 26, 17, '#407e95');
+    outline(-12, -39, 19, 10, paper);
+    line(-9, -31, 1, -37, paper);
+    rect(9, -43, 3, 19, paper);
+    for (const y of mounting ? [34] : [34, -4]) {
+      for (const x of [-13, 10]) rect(x, y - 3, 4, 17, ink);
+      rect(-19, y, 37, 9, ink);
+      for (let x = -18; x < 13; x += 10) line(x, y + 8, x + 5, y + 1, gold, 4);
+    }
+    const lamp = Math.sin(time * 5) > 0;
+    if (lamp) glow(-14, -44, 21, '#ff9d39ac');
+    circ(-14, -44, 4, ink);
+    circ(-14, -44, 3, lamp ? paper : '#fa832e');
+    return;
+  }
+  // Woodwork and the inset between the bench and the wall.
+  for (const y of [-19, 14]) rect(-17, y, 29, 5, ink);
+  for (let x = -14; x <= 4; x += 6) {
+    rect(x, -22, 6, 44, '#7b4933');
+    rect(x, -22, 4, 43, x === -14 ? '#efb362' : '#d4884b');
+    for (const y of [-17, 16]) rect(x + 1, y, 2, 2, ink);
+  }
+  rect(-19, -48, 32, 26, ink);
+  rect(-17, -46, 28, 22, q.coat);
+  rect(-21, -49, 36, 4, q.color);
+  rect(-20, -45, 34, 2, q.lamp);
+  if (isEvening()) glow(-3, -42, 36, q.lamp + '88');
+  if (key === 'homes') {
+    rect(-16, -42, 26, 17, '#764933');
+    const blooming = o.watered === dayNow();
+    for (let k = 0; k < 6; k++) {
+      let x = -12 + (k % 3) * 9,
+        y = k < 3 ? -39 : -30;
+      circ(x, y, 6, k % 2 ? '#426952' : '#5e8952');
+      circ(x, y, blooming ? 4 : 2, blooming ? ['#ff937b', '#fff8d4', '#ffa7a9'][k % 3] : gold);
+      if (blooming) circ(x, y, 1.6, gold);
+    }
+  } else if (key === 'city') {
+    for (const x of [-15, -3]) {
+      rect(x, -41, 11, 15, paper);
+      rect(x + 1, -39, 9, 3, '#a64332');
+      rect(x + 1, -35, 4, 6, ink);
+      for (let k = 0; k < 3; k++) rect(x + 6, -35 + k * 2, 4, 1, ink);
+    }
+    rect(-16, -31, 26, 2, '#7a4e32');
+  } else if (key === 'works') {
+    rect(-17, -43, 28, 18, o.sunset ? '#eb8757' : '#378094');
+    circ(4, -38, 4, o.sunset ? gold : paper);
+    rect(-17, -31, 28, 6, ink);
+    if (o.sunset) {
+      line(-12, -29, -12, -40, ink, 3);
+      line(-16, -40, 0, -40, ink, 2);
+      line(-1, -40, -1, -35, ink, 1);
+      rect(-4, -35, 6, 4, ink);
+    } else {
+      poly(
+        [
+          [-5, -42],
+          [-5, -31],
+          [-14, -31]
+        ],
+        paper
+      );
+      poly(
+        [
+          [-3, -39],
+          [-3, -31],
+          [3, -31]
+        ],
+        gold
+      );
+    }
+    line(-11, -29, 1, -29, o.sunset ? '#e8834b' : paper, 2);
+  } else if (key === 'night') {
+    for (const x of [-10, 4]) {
+      circ(x, -34, 7, ink);
+      circ(x, -34, 5, '#ab677d');
+      circ(x, -34, 3, life.street.station ? gold : '#533b56');
+    }
+    rect(-8, -26, 10, 2, '#ffb098');
+  } else {
+    const ship = key === 'pier',
+      age = time - (o.rangAt ?? -10);
+    if (age < 2) {
+      for (const x of [-1, 1]) {
+        const dx = x * (15 + ((age * 12) % 9));
+        line(dx - 3, -38, dx, -35, paper, 2);
+        line(dx, -35, dx - 3, -31, paper, 2);
+      }
+    }
+    g.save();
+    g.translate(-3, -43);
+    if (age < 2) g.rotate(Math.sin(age * 13) * (2 - age) * 0.2);
+    circ(0, 7, ship ? 7 : 5, ship ? '#dd973c' : '#81c7bb');
+    rect(ship ? -7 : -5, 7, ship ? 14 : 10, 5, ship ? gold : '#b9efde');
+    rect(-9, 11, 18, 3, ship ? '#ffce63' : paper);
+    if (ship) circ(0, 15, 2, gold);
+    else rect(-2, 14, 4, 7, '#fb7762');
+    g.restore();
+  }
+  rect(-17, 25, 30, 18, ink);
+  rect(-15, 27, 26, 14, '#6a4b33');
+  for (let x = -10; x <= 6; x += 8) {
+    circ(x, 34, 7, '#3f6252');
+    circ(x - 2, 31, 4, '#7c975a');
+    circ(x, 33, 2, q.lamp);
+  }
+  if (plan) {
+    for (const x of [-14, 10]) {
+      rect(x - 5, 37, 11, 10, ink);
+      circ(x, 41, 5, '#ee7534');
+      circ(x, 41, 3, paper);
+      circ(x, 41, 2, '#ee7534');
+    }
   }
 }

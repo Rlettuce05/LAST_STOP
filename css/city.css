@@ -870,11 +870,21 @@ kbd {
 /* =========================================================
    TOUCH CONTROLS
    ========================================================= */
-#touch {
+#touch,
+.touchHint {
   display: none;
 }
 
 @media (pointer: coarse) {
+  .keyboardHint,
+  #hud.explore #talkButton {
+    display: none;
+  }
+
+  .touchHint {
+    display: inline;
+  }
+
   #touch {
     display: flex;
     position: absolute;
@@ -900,11 +910,94 @@ kbd {
     backdrop-filter: blur(6px);
   }
 
+  #touch .pad,
+  #touch .actions {
+    pointer-events: auto;
+    touch-action: none;
+  }
+
+  #touch button[data-detail]::after {
+    content: attr(data-detail);
+    display: block;
+    color: #ffda91;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1.15;
+  }
+
   #touch .pad {
     display: grid;
     grid-template-columns: repeat(3, 46px);
     gap: 3px;
     align-self: flex-end;
+  }
+
+  #touch button.held {
+    color: #e2fff9;
+    border-color: #78dfcd;
+    background: #245a59;
+  }
+
+  #touch button:disabled {
+    opacity: 0.52;
+  }
+
+  #touch:not(.arrows) .pad {
+    grid-template-columns: repeat(2, 58px);
+    gap: 8px;
+    justify-items: center;
+  }
+
+  #touch:not(.arrows) .pad button {
+    width: 58px;
+  }
+
+  #touch:not(.arrows) .pad button:not([data-key="shift"], [data-key="q"]),
+  #touch.arrows #stick {
+    display: none;
+  }
+
+  #stick {
+    --ring: #82e2d3;
+    pointer-events: auto;
+    touch-action: none;
+    grid-row: 2;
+    grid-column: 1 / -1;
+    display: grid;
+    place-items: center;
+    width: 120px;
+    height: 120px;
+    border: 1px solid #9cbabb9c;
+    border-radius: 50%;
+    background: radial-gradient(circle, #10222bc4 0 47%, #bde4e747 48% 49%, #10222b94 50%);
+    box-shadow: inset 0 0 18px #0d1a24aa;
+  }
+
+  #stick.held {
+    border-color: var(--ring);
+  }
+
+  #stick.running {
+    --ring: #ffd18c;
+  }
+
+  #stick::before {
+    content: "";
+    position: absolute;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    box-shadow: 0 -49px var(--ring), 0 49px var(--ring), 49px 0 var(--ring), -49px 0 var(--ring);
+  }
+
+  #stick span {
+    width: 44px;
+    height: 44px;
+    border: 2px solid var(--ring);
+    background: radial-gradient(circle at 45% 35%, #396569, #17343e);
+    border-radius: 50%;
+    box-shadow: 0 3px 8px #08141a89;
+    pointer-events: none;
   }
 
   #touch .actions {

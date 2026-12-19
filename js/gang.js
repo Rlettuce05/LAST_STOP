@@ -99,8 +99,7 @@ function gangOpen(f) {
   if (mode !== 'play') return;
   gangMenu = f;
   mode = 'gang';
-  keys.clear();
-  mouse.down = false;
+  clearControls();
   $('gangOverlay').classList.remove('hidden');
   gangMenuRender();
 }
@@ -110,7 +109,7 @@ function gangClose() {
   $('gangOverlay').classList.add('hidden');
   gangMenu = -1;
   mode = 'play';
-  keys.clear();
+  clearControls();
   updateUI();
 }
 

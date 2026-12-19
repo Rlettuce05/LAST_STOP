@@ -2,6 +2,7 @@
 
 // A reaction temporarily interrupts an actor's route. References use saved entity IDs.
 function noticeStreet(a, kind, source, duration, line) {
+  endChat(a);
   a.attention = { kind, x: source.x, y: source.y, until: time + duration };
   a.dir = ang(a, source);
   a.path = [];

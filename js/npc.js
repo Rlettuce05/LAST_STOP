@@ -48,8 +48,24 @@ function steer(a, b, s, dt, smart = false) {
   let d = dist(a, q);
   if (d < 3) return;
   a.dir = ang(a, q);
-  move(a, Math.cos(a.dir) * Math.min(d, s * dt), Math.sin(a.dir) * Math.min(d, s * dt));
-  a.step += s * dt;
+  const length = Math.min(d, s * dt);
+  const hit = move(a, Math.cos(a.dir) * length, Math.sin(a.dir) * length);
+  a.step += length;
+  return hit;
+}
+
+// After a fright or a detour to help someone, the next pavement corner can be behind a wall.
+// Only search on contact. Regular sidewalk movement never needs a grid search.
+function returnToRoute(a, goal, dt) {
+  if (a.detour) {
+    while (a.detour.length && dist(a, a.detour[0]) < 6) a.detour.shift();
+    if (!a.detour.length || dist(a, a.detour[0]) > 70) a.detour = null;
+  }
+  const hit = steer(a, a.detour?.[0] || passRestArea(a, goal), 54, dt);
+  if (hit && !(a.retryRouteAt > time)) {
+    a.detour = findPath(a, goal);
+    a.retryRouteAt = time + 1;
+  }
 }
 
 function freePoint() {
@@ -118,7 +134,11 @@ function canTalkTo(a) {
 function nearResident() {
   if (p.car) return null;
   const nearby = worldPeople().filter(canTalkTo);
-  return nearby.find(a => a.role === 'clerk' && !a.offDuty) || nearest(nearby);
+  return (
+    nearby.find(a => a.role === 'clerk' && !a.offDuty) ||
+    nearest(nearby.filter(a => a.chat && los(p, a))) ||
+    nearest(nearby)
+  );
 }
 
 // Keep the shop roster in sync even when an offer expires while the player is away.
@@ -174,6 +194,7 @@ function hurt(a, n, byPlayer = false) {
     staffScene = alive && a.enterpriseStaff ? scene : null;
   if (byPlayer && record && alive)
     remember(record, accident ? '交通事故に遭った' : 'あなたから攻撃された', -35);
+  if (a.chat) endChat(a);
   applyActorDamage(a, n, byPlayer);
   if (alive && a.dead && record && life.residents[record]) {
     life.residents[record].dead = true;
@@ -204,6 +225,7 @@ function pedestrianTick(elapsed) {
     scene = null;
     updateRide();
     walkPeople(people, elapsed, inside?.b.door);
+    streetEncounters();
     if (inside) {
       scene = inside;
       shopFloor();
@@ -281,14 +303,15 @@ function walkPeople(list, elapsed, outside) {
     }
     if (!scene && (companyStep(a, dt, outside) || reactionStep(a, dt))) continue;
     if (!scene && (clubStep(a, dt) || showStep(a, dt))) continue;
-    if (routineStep(a, dt)) continue;
+    if (a.chat || routineStep(a, dt)) continue;
     if (a.route) {
       let q = a.route[a.idx];
       if (dist(a, q) < 12) {
-        a.idx = (a.idx + 1) % a.route.length;
+        a.detour = null;
+        a.idx = (a.idx + (a.reverseRoute ? a.route.length - 1 : 1)) % a.route.length;
         q = a.route[a.idx];
       }
-      steer(a, q, 54, dt);
+      returnToRoute(a, q, dt);
     } else {
       a.wait -= dt;
       if (!a.target || dist(a, a.target) < 15 || a.wait < 0) {

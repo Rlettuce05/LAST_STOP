@@ -218,7 +218,7 @@ function neighborChat(a, add, button) {
       cash < 12 || career.hunger >= 100 || life.company.mode !== 'follow'
     );
   }
-  if (r.met && r.friend >= 0 && r.site == null) {
+  if (r.met && r.friend >= 0 && r.site == null && !a.chat && !r.heard) {
     const role = growthStage();
     add(
       emp.assets.length

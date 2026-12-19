@@ -122,6 +122,9 @@
 .street-tools button:hover {
   background: #375459;
 }
+#streetReadout {
+  display: contents;
+}
 #streetStatus {
   position: absolute;
   bottom: 83px;

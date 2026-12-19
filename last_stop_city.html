@@ -162,8 +162,10 @@
         </div>
       </div>
 
-      <div id="prompt"></div>
-      <div id="streetStatus" aria-live="polite"></div>
+      <div id="streetReadout">
+        <div id="streetStatus" aria-live="polite"></div>
+        <div id="prompt"></div>
+      </div>
       <div class="street-tools">
         <button id="phoneButton" type="button">スマホ [P]</button>
         <button id="hudToggle" type="button" aria-pressed="false">詳細 [V]</button>
@@ -201,9 +203,10 @@
 
     <div id="touch">
       <div class="pad">
+        <div id="stick" aria-label="移動スティック" role="group"><span></span></div>
         <button data-key="shift" type="button">走る</button>
         <button data-key="w" type="button">▲</button>
-        <button data-key="q" type="button">回避</button>
+        <button data-key="q" type="button">会話</button>
         <button data-key="a" type="button">◀</button>
         <button data-key="s" type="button">▼</button>
         <button data-key="d" type="button">▶</button>
@@ -214,7 +217,7 @@
         <button data-key="fire" type="button">攻撃</button>
         <button data-key="r" type="button">装填</button>
         <button data-key="m" type="button">地図</button>
-        <button data-key="space" type="button">制動</button>
+        <button data-key="space" type="button">回避</button>
         <button data-key="weapon" type="button">武器</button>
         <button data-key="j" type="button">職業</button>
       </div>
@@ -243,7 +246,10 @@
         <p id="otext">
           夕方5時40分。潮待ち通りに、もうすぐ鐘が鳴る。
         </p>
-        <p class="muted">矢印・Tab で選択 / Enter で決定 / K で保存</p>
+        <p class="muted">
+          <span class="keyboardHint">矢印・Tab で選択 / Enter で決定 / K で保存</span>
+          <span class="touchHint">左手で移動、右手で操作。保存は「生活」から。</span>
+        </p>
         <div class="buttons">
           <button id="start" type="button">新しく始める</button>
           <button class="secondary" id="reset" type="button" hidden>新しく始める</button>
@@ -345,12 +351,15 @@
     <script src="js/sound.js"></script>
     <script src="js/street-art.js"></script>
     <script src="js/neighbors.js"></script>
+    <script src="js/encounters.js"></script>
+    <script src="js/renewal.js"></script>
     <script src="js/workplace.js"></script>
     <script src="js/navigation.js"></script>
     <script src="js/phone.js"></script>
     <script src="js/render.js"></script>
     <script src="js/ui.js"></script>
     <script src="js/save.js"></script>
+    <script src="js/controls.js"></script>
     <script src="js/input.js"></script>
     <script src="js/city.js"></script>
   </body>

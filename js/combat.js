@@ -54,17 +54,72 @@ function fire(a, dir, owner, damage = 28, spread = 0) {
   spark(x, y, '#f5d28a', 4);
 }
 
-function attack() {
+function shotSpread() {
+  return p.weapon === 3 ? 0.22 : 0.022;
+}
+
+function clearShot(target, list) {
+  const length = dist(p, target);
+  if (length < 5) return false;
+  const dx = (target.x - p.x) / length,
+    dy = (target.y - p.y) / length;
+  const spread = Math.tan(shotSpread());
+  // Check the whole firing cone, including pellets that could pass the target.
+  function inPath(a, radius, limit) {
+    if (a.dead || a.onBoard || a === target) return false;
+    const x = a.x - p.x,
+      y = a.y - p.y;
+    const along = x * dx + y * dy;
+    if (along + radius < 17 || along - radius > limit) return false;
+    return Math.abs(x * dy - y * dx) <= radius + Math.max(0, along) * spread;
+  }
+  if (!scene && cars.some(v => inPath(v, 21, length))) return false;
+  return !list.some(a => inPath(a, a.r + 2, p.weapon === 3 ? 585 : length) && los(p, a));
+}
+
+function assistAttack(first = false) {
+  if (p.car || p.evade) return false;
+  if (!first && (p.cool > 0 || p.reload > 0)) return true;
+  const list = worldPeople();
+  const target = nearest(
+    list.filter(
+      a =>
+        !a.dead &&
+        !a.onBoard &&
+        a.alertUntil > time &&
+        a.sight &&
+        (a.role !== 'cop' || wanted) &&
+        (member < 0 || a.faction !== member) &&
+        (!life.company || a.residentId !== life.company.id) &&
+        dist(p, a) < (p.weapon === 1 ? 45 : 240) &&
+        los(p, a) &&
+        (p.weapon === 1 || clearShot(a, list))
+    )
+  );
+  if (!target) {
+    if (first) feed('自動で狙える敵がいません。街をタップして直接狙えます。');
+    return false;
+  }
+  mouse.active = false;
+  p.dir = ang(p, target);
+  p.seat = null;
+  attack(target);
+  return true;
+}
+
+function attack(target = null) {
   if (mode !== 'play' || p.car || p.cool > 0 || p.reload > 0) return;
   p.attackAt = time;
   if (p.weapon === 1) {
     p.cool = 0.37;
-    let a = nearest(
-      worldPeople().filter(
-        a => !a.dead && !a.onBoard && Math.abs(wrap(ang(p, a) - p.dir)) < 1.15 && los(p, a)
-      ),
-      45
-    );
+    const a =
+      target ||
+      nearest(
+        worldPeople().filter(
+          a => !a.dead && !a.onBoard && Math.abs(wrap(ang(p, a) - p.dir)) < 1.15 && los(p, a)
+        ),
+        45
+      );
     if (a) {
       hurt(a, 24, true);
       tone('hit');
@@ -79,7 +134,7 @@ function attack() {
   }
   p[k]--;
   p.cool = shotgun ? 0.7 : 0.23;
-  for (let i = 0; i < (shotgun ? 6 : 1); i++) fire(p, p.dir, 'p', shotgun ? 15 : 34, shotgun ? 0.22 : 0.022);
+  for (let i = 0; i < (shotgun ? 6 : 1); i++) fire(p, p.dir, 'p', shotgun ? 15 : 34, shotSpread());
   crime(1, wanted ? '' : '銃声が響いた');
   tone('shot');
   shake = shotgun ? 6 : 2;
@@ -97,6 +152,7 @@ function equip(n) {
     feed('散弾銃は武器店で購入できます。');
     return;
   }
+  if (p.weapon !== n) stopAttack();
   p.weapon = n;
   p.reload = 0;
 }
@@ -109,13 +165,11 @@ function tickImpact(dt) {
 
 function evade() {
   if (mode !== 'play' || p.car || time < p.evadeUntil) return;
-  const x = +(keys.has('d') || keys.has('arrowright')) - +(keys.has('a') || keys.has('arrowleft'));
-  const y = +(keys.has('s') || keys.has('arrowdown')) - +(keys.has('w') || keys.has('arrowup'));
+  const { x, y } = movementInput();
   p.seat = null;
   p.evade = { dir: x || y ? Math.atan2(y, x) : p.dir + Math.PI, left: 0.2 };
   p.evadeUntil = time + 1.25;
-  mouse.down = false;
-  keys.delete('fire');
+  stopAttack();
   streetSound('step', p);
 }
 function stepEvade(dt) {

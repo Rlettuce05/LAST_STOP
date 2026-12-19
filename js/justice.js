@@ -181,8 +181,7 @@ function lifeSurrender() {
 function beginDetention() {
   if (progress().detention <= 0) return;
   mode = 'jail';
-  keys.clear();
-  mouse.down = false;
+  clearControls();
   showOverlay(
     'DETENTION',
     '拘禁中',
