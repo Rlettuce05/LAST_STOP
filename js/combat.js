@@ -121,7 +121,7 @@ function assistAttack(first = false) {
 }
 
 function attack(target = null) {
-  if (mode !== 'play' || p.car || p.cool > 0 || p.reload > 0) return;
+  if (mode !== 'play' || p.car || p.kite || p.cool > 0 || p.reload > 0) return;
   p.attackAt = time;
   if (p.weapon === 1) {
     p.cool = 0.37;
@@ -170,6 +170,7 @@ function equip(n) {
     feed('散弾銃は武器店で購入できます。');
     return;
   }
+  if (p.kite && n !== 1) foldKite();
   if (p.weapon !== n) stopAttack();
   p.weapon = n;
   p.reload = 0;
@@ -183,6 +184,7 @@ function tickImpact(dt) {
 
 function evade() {
   if (mode !== 'play' || p.car || time < p.evadeUntil) return;
+  if (p.kite) foldKite();
   const { x, y } = movementInput();
   p.seat = null;
   p.evade = { dir: x || y ? Math.atan2(y, x) : p.dir + Math.PI, left: 0.2 };

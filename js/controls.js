@@ -98,7 +98,7 @@ canvas.addEventListener('pointerdown', e => {
   setAim(e);
   mouse.down = true;
   canvas.setPointerCapture(e.pointerId);
-  pressAttack();
+  if (!p.kite) pressAttack();
 });
 canvas.addEventListener('contextmenu', e => e.preventDefault());
 
@@ -132,7 +132,7 @@ for (const button of document.querySelectorAll('[data-key]')) {
   const slot = button.dataset.key;
   captureTouch(button, e => {
     const binding = touchBindings[slot];
-    const key = (p.car ? binding?.key : binding?.foot) || slot;
+    const key = p.kite && slot === 'fire' ? 'reel' : (p.car ? binding?.key : binding?.foot) || slot;
     if (key === 'fire') {
       if (mouse.down || p.evade || !assistAttack(true)) return;
     }

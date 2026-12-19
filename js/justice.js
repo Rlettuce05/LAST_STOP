@@ -129,6 +129,7 @@ function commitCrime(a) {
 
 function lifeSurrender() {
   if (!life.casePoints && !wanted) return;
+  if (p.kite) foldKite();
   p.seat = null;
   let points = Math.max(1, life.casePoints),
     q = progress(),

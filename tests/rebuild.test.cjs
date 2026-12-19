@@ -3867,3 +3867,312 @@ test('車庫で応募して乗務し、実際の衝突が乗客の反応と再�
     /ぶつかったら怖い/
   );
 });
+
+test('徒歩で凧の丘を訪れ、夜の街灯から糸を外して凧を上げ、風見百貨店で光の色を選ぶ', async t => {
+  const page = await street(t);
+  await page.evaluate(() => {
+    init(42);
+    play();
+  });
+  const key = k => page.keyboard.press(k);
+  const walk = async (k, n) => {
+    if (k) {
+      await page.keyboard.down('Shift');
+      await page.keyboard.down(k);
+    }
+    await page.evaluate(n => {
+      for (let j = 0; j < n; j++) update(0.04);
+      updateUI();
+      render();
+    }, n);
+    if (k) {
+      await page.keyboard.up(k);
+      await page.keyboard.up('Shift');
+    }
+  };
+  const click = name => page.getByRole('button', { name }).click();
+  const resume = async () => {
+    await key('k');
+    assert.ok(await page.evaluate(() => loadGame()));
+  };
+  await walk('d', 60);
+  await walk('w', 30);
+  await walk('', 100);
+  await walk('d', 46);
+  await key('e');
+  await click('街灯の糸巻きを地図に記す');
+  assert.ok(await page.evaluate(() => dist(waypoint, kiteLamp) === 0 && !life.street.kite));
+  await walk('w', 25);
+  await key('e');
+  await resume();
+  assert.ok(await page.evaluate(() => p.kite.snagged && !life.street.kite.freed));
+  await walk('s', 10);
+  await page.keyboard.down('Space');
+  await walk('', 25);
+  await page.keyboard.up('Space');
+  assert.ok(await page.evaluate(() => life.street.kite.freed && !p.kite.snagged && p.kite.length === 42));
+  await walk('a', 18);
+  const snapshot = await page.evaluate(() => p.kite);
+  await resume();
+  assert.deepEqual(await page.evaluate(() => p.kite), snapshot);
+  await walk('', 70);
+  assert.ok(
+    await page.evaluate(
+      () =>
+        life.street.kite.soared && life.street.kite.high >= 31 && !life.street.discoveries.includes('seen-7')
+    )
+  );
+  await key('e');
+  await walk('d', 14);
+  await walk('s', 15);
+  await key('e');
+  assert.match(await page.locator('#lifeBody').innerText(), /刺繍は風見百貨店/);
+  assert.doesNotMatch(await page.locator('#lifeBody').innerText(), /引っかかった/);
+  await click(/次の手がかり.*風見百貨店/);
+  await walk('a', 23);
+  await walk('s', 75);
+  await walk('d', 38);
+  await key('e');
+  await click(/リボンを青と白/);
+  await resume();
+  const data = await page.evaluate(() => {
+    render();
+    return [
+      life.street.kite.signal,
+      hillNews().includes('青と白'),
+      life.residents['street-9'].sawKite,
+      life.residents['street-29'].litWheel,
+      !!p.kite,
+      cash,
+      stats.earned,
+      stats.jobs,
+      career.id
+    ];
+  });
+  assert.deepEqual(data, [1, true, true, true, false, 250, 0, 0, null]);
+  await key('e');
+  assert.ok(await page.getByRole('button', { name: /リボンを青と白/ }).isDisabled());
+  await click('凧の丘へ戻る道を地図に記す');
+  assert.ok(await page.evaluate(() => dist(waypoint, kiteHill) === 0));
+});
+
+test('糸巻きと移動を別の指で操作し、糸を返しても発砲や押し残しが起きない', async t => {
+  const { page, gesture, stickAt, button, tick } = await touchStreet(t);
+  await page.evaluate(() => {
+    equip(2);
+    p.x = kiteHill.x;
+    p.y = kiteHill.y;
+  });
+  await tick(2);
+  await page.locator('#touch [data-key="e"]').tap();
+  await page.getByRole('button', { name: '赤い凧を借りる' }).tap();
+  const slot = page.locator('#touch [data-key="fire"]');
+  assert.equal(await slot.innerText(), '糸巻き');
+  const spool = await button('fire', 2),
+    left = stickAt(-48, 0);
+  await gesture('touchStart', spool);
+  await tick(15);
+  await gesture('touchStart', spool, left);
+  const [x, , , running] = await tick(8);
+  assert.ok(running && x < 1440);
+  assert.deepEqual(await page.evaluate(() => [p.kite.length, p.kite.reeling, p.weapon, p.ammo, wanted]), [
+    42,
+    true,
+    1,
+    12,
+    0
+  ]);
+  await gesture('touchEnd', left);
+  await tick(6);
+  await gesture('touchEnd');
+  await tick(13);
+  assert.ok(await page.evaluate(() => p.kite.length > 68 && !p.kite.reeling));
+  await gesture('touchStart', spool);
+  await page.keyboard.press('e');
+  await gesture('touchEnd');
+  await tick(8);
+  assert.equal(await slot.innerText(), '攻撃');
+  assert.deepEqual(
+    await page.evaluate(() => [p.kite, p.weapon, p.ammo, wanted, keys.size, touches.size, !!mouse.down]),
+    [null, 2, 12, 0, 0, 0, false]
+  );
+});
+
+test('凧の綱の長さを超えず、向かい風で走った後に上昇する。描画と風は乱数を消費しない', async t => {
+  const page = await street(t);
+  const trials = await page.evaluate(() => {
+    init(42);
+    play();
+    const rows = [];
+    for (const start of [0, 6, 7, 12, 24, 35, 49, 80, 98, 118, 149, 216, 236, 288, 350]) {
+      time = start;
+      p.x = 1500;
+      p.y = 295;
+      life.street.kite = { freed: true };
+      takeKite();
+      const k = p.kite;
+      const seed = rngState;
+      let longest = -Infinity;
+      for (let j = 0; j < 180; j++) {
+        time += 0.04;
+        if (j >= 16 && j < 34) p.x -= 230 * 0.04;
+        kiteFlight(k, 0.04, j < 25);
+        const length = Math.hypot(k.x - p.x, k.y - p.y, k.z);
+        if (!(k.z >= 0 && k.length >= 42 && k.length <= 148 && length <= k.length + 1e-5))
+          throw Error('Invalid flight');
+        if (j % 25 === 0) drawPaperKite();
+        longest = Math.max(longest, k.z);
+      }
+      rows.push([longest > 92, rngState === seed]);
+      foldKite();
+    }
+    return rows;
+  });
+  assert.deepEqual(
+    trials,
+    Array.from({ length: 15 }, () => [true, true])
+  );
+});
+
+test('丘の仲間は一緒に遊んだことを覚え、歩行者は事件対応と立ち話を優先する', async t => {
+  const page = await street(t);
+  const result = await page.evaluate(() => {
+    init(42);
+    play();
+    time = 24;
+    const [ally, busy, chat, peer, idle] = people.filter(a => localWalker(a) && a.id % 3 !== 0);
+    for (const a of [p, ally, busy, chat, peer, idle]) {
+      a.x = 1450;
+      a.y = 315;
+    }
+    const r = life.residents[ally.residentId];
+    r.contact = true;
+    inviteResident(ally);
+    noticeStreet(busy, 'call', p, 15, '連絡中');
+    const previous = busy.attention;
+    startChat(chat, peer, 2);
+    life.street.kite = { freed: true };
+    for (let j = 0; j < 2; j++) {
+      takeKite();
+      p.kite.z = 104;
+      p.kite.length = 139;
+      kiteTick(0.04);
+      foldKite();
+    }
+    return [
+      busy.attention === previous && chatPeer(chat) === peer,
+      idle.attention?.kind,
+      idle.speech?.text,
+      r.memories.filter(m => m.text === '一緒に凧を上げた').length,
+      r.friend,
+      recallOuting(r, ally),
+      kiteTip(busStops[2])
+    ];
+  });
+  assert.deepEqual(result.slice(0, 2), [true, 'watch']);
+  assert.match(result[2], /木を越えた|ツバメ/);
+  assert.deepEqual(result.slice(3, 5), [1, 3]);
+  assert.match(result[5], /凧を上げよう/);
+  assert.match(result[6], /街灯から外れた/);
+});
+
+test('凧の持ち出しと操作の中断。夕方をまたいで返した凧は、その晩は街灯に戻らない', async t => {
+  const page = await street(t);
+  const checks = await page.evaluate(() => {
+    init(42);
+    play();
+    p.x = 1500;
+    p.y = 397;
+    equip(2);
+    takeKite();
+    time = 25;
+    foldKite();
+    const tonight = !kiteSnagged();
+    time = 140;
+    const midnight = !kiteSnagged();
+    time = 510;
+    const tomorrow = kiteSnagged();
+    p.x = kiteLamp.x;
+    p.y = kiteLamp.y;
+    interact();
+    interact();
+    const noCredit = !p.kite && !life.street.kite.freed;
+    life.street.kite.freed = true;
+    const outcomes = [];
+    for (const action of [
+      () => {
+        p.y = 88;
+        kiteTick(0.04);
+      },
+      () => evade(),
+      () => equip(2),
+      () => enterBuilding(facilities[0])
+    ]) {
+      p.evade = null;
+      p.x = 1500;
+      p.y = 397;
+      takeKite();
+      action();
+      outcomes.push(!p.kite && p.weapon === 2);
+    }
+    return [tonight, midnight, tomorrow, noCredit, ...outcomes];
+  });
+  assert.ok(checks.every(Boolean), JSON.stringify(checks));
+});
+
+test('凧の上昇時も操作欄・レーダー・通知・吹き出しが凧本体に重ならない', async t => {
+  const page = await street(t, { touch: true });
+  for (const [width, height] of [
+    [320, 568],
+    [375, 667],
+    [430, 932],
+    [568, 320],
+    [667, 375],
+    [844, 390],
+    [1280, 720]
+  ]) {
+    await page.setViewportSize({ width, height });
+    const result = await page.evaluate(() => {
+      init(42);
+      play();
+      preferences.large = true;
+      resize();
+      time = 24;
+      Object.assign(p, kiteLamp);
+      interact();
+      keys.add('s');
+      for (let i = 0; i < 23; i++) update(0.04);
+      keys.clear();
+      let samples = 0;
+      const collisions = new Set();
+      for (const y of [254, 398, 127]) {
+        p.y = y;
+        p.kite.anchorY = y;
+        for (let i = 0; i < 200; i++) {
+          update(0.04);
+          if (i % 5 !== 0 || i < 15) continue;
+          updateUI();
+          const k = kiteScreenPoint();
+          const x = Vw / 2 + (k.x - cam.x) * zoom,
+            ky = Vh / 2 + (k.y - cam.y) * zoom;
+          const overlap = (u, v, w, h) =>
+            Math.abs(x - u) < w / 2 + 18 * zoom && Math.abs(ky - v) < h / 2 + 22 * zoom;
+          if (ky < 25 * zoom || x < 22 * zoom || x > Vw - 22 * zoom || ky > Vh - 25 * zoom)
+            collisions.add('offscreen');
+          for (const el of document.querySelectorAll(
+            '#prompt,#feed div,#hud .street-tools button,#hud .quick-actions button,#miniwrap .radar-shell,#touch button,#stick,#hud .loc-bar'
+          )) {
+            const r = el.getBoundingClientRect();
+            if (!r.height || !r.width) continue;
+            if (overlap(r.x + r.width / 2, r.y + r.height / 2, r.width, r.height))
+              collisions.add(el.id || el.parentNode.id || el.textContent);
+          }
+          for (const b of voiceBoxes()) if (overlap(b.x, b.y, b.width, b.height)) collisions.add('bubble');
+          samples++;
+        }
+      }
+      return [samples, [...collisions]];
+    });
+    assert.deepEqual(result, [111, []], width + ' × ' + height);
+  }
+});

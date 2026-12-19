@@ -348,6 +348,7 @@ function enterExit() {
   if (!v) return;
   const theft = !canDrive(v) && !v.stolen;
   if (theft && !confirm('この車の使用許可はありません。乗ると犯罪になります。続けますか？')) return;
+  if (p.kite) foldKite();
   p.seat = null;
   v.travelDir = v.dir;
   if (v.driver === 'npc' && theft) {

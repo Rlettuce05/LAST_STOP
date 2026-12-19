@@ -21,6 +21,8 @@ function worldOptions() {
       } else opts.push(a);
     }
   } else {
+    if (dist(p, kiteLamp) < 50 && kiteSnagged())
+      opts.push({ ...kiteLamp, kind: 'kite', label: '街灯の糸巻きを拾う' });
     busStops.forEach((stop, i) => {
       if (dist(p, stop) < 56)
         opts.push({ x: stop.x, y: stop.y, kind: 'busStop', i, label: stop.name + ' の路線図を見る' });
@@ -47,6 +49,7 @@ function worldOptions() {
 
 function availableActions() {
   if (p.car) return [];
+  if (p.kite) return [{ kind: 'foldKite', label: p.kite.snagged ? '糸を放す' : '凧を返す' }];
   for (const options of onActionNear) {
     const nearby = options().filter(a => {
       if (dist(a, p) >= 56 || (shift && ['rob', 'steal'].includes(a.kind))) return false;
@@ -98,6 +101,13 @@ function interact() {
 
 function handleWorldAction(a) {
   switch (a.kind) {
+    case 'kite':
+      takeKite();
+      break;
+    case 'foldKite':
+      foldKite();
+      updateUI();
+      break;
     case 'busStop':
       openLife('bus', a.i);
       break;

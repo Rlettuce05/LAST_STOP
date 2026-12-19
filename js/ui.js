@@ -508,7 +508,7 @@ function touchDetail(button, detail) {
 }
 function updateTouchButtons() {
   for (const { button, normal, driving } of drivingLabels) {
-    const label = p.car ? driving : normal;
+    const label = p.car ? driving : p.kite && button.dataset.key === 'fire' ? '糸巻き' : normal;
     if (button.textContent !== label) button.textContent = label;
   }
   document.querySelector('#touch [data-key="space"]').disabled = !p.car && p.evadeUntil > time;
@@ -527,6 +527,7 @@ function updateStreetHud() {
   root.classList.toggle('explore', !hudFull);
   root.classList.toggle('driving', !!p.car);
   root.classList.toggle('serving', !!cafeShift(scene));
+  root.classList.toggle('flying', !!p.kite);
   const touchScreen = touchDevice.matches;
   if (touchScreen) updateTouchButtons();
   root.classList.toggle(
@@ -537,7 +538,7 @@ function updateStreetHud() {
       p.hp < 35 ||
       p.weapon !== 1 ||
       p.cool > 0 ||
-      mouse.down ||
+      (mouse.down && !p.kite) ||
       keys.has('fire') ||
       worldPeople().some(a => !a.dead && a.alertUntil > time && a.sight)
     )
@@ -552,6 +553,7 @@ function updateStreetHud() {
     setPrompt('[T] 乗客と話す　[F] 降車');
   else if (shift?.rider && shift.stage === 1 && p.car === shift.vehicle && !shift.returning)
     setPrompt('[T] 乗客と話す　[F] 降車');
+  else if (p.kite) setPrompt(kitePrompt(touchScreen));
   else if (p.seat) setPrompt(tableNeighbor() ? '[T] 相席の人と話す　[E] 立つ' : '[E] 立ち上がる');
   else if (p.car && !atDepot() && !garageFuelTarget())
     setPrompt(touchScreen ? '' : '[F] 降車　[C] ホーン　[X] ライト');

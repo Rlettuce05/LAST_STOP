@@ -293,7 +293,11 @@ function placePanel(place, add, button) {
       ['朝', '昼', '夕方', '夜'][['morning', 'day', 'dusk', 'night'].indexOf(partOfDay())]
   );
   add(place.history);
-  add((place.i === 5 ? showNight() != null : isEvening()) ? place.night : place.day);
+  if (place === kiteHill) {
+    add(hillNews());
+    kitePanel(add, button);
+  } else add((place.i === 5 ? showNight() != null : isEvening()) ? place.night : place.day);
+  if (place === kiteWheel) kiteWheelPanel(add, button);
   if (place.i === 5) exhibitionMenu(add, button);
   if (place.i === 9) {
     const cafe = facilities.find(b => b.type === 'cafe');

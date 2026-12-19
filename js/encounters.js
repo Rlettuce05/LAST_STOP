@@ -20,6 +20,12 @@ const streetStories = {
     tip: '凧の丘に赤い凧が引っかかってる。ハルはあれを風見鶏だって言い張るんだ。',
     again: 'あの丘、手ぶらでも風の音だけで一日過ごせそうだよね。'
   },
+  kiteFree: {
+    place: 2,
+    lines: ['赤い凧、街灯から外れたよ。', 'あっ、また飛んでる！'],
+    tip: '凧の丘の案内板で糸巻きを借りられるよ。風に向かって走ってみて。',
+    again: 'あの凧の尾、どこかで見た布だと思ったら、百貨店の屋上だ！'
+  },
   parking: {
     place: 5,
     lines: ['うちの車、今夜こそ優勝だ。', 'まずエンジンかけてよ。'],
@@ -117,6 +123,7 @@ function startChat(a, b, block) {
   let topic = harborRain() ? 'rain' : choices[(a.id + (a.chats || 0) + dayNow()) % choices.length];
   if (dist(a, placeByBlock.get(streetStories[topic].place)) < 200)
     topic = choices.find(k => streetStories[k].place !== streetStories[topic].place) || 'kite';
+  if (topic === 'kite' && life.street.kite?.freed) topic = 'kiteFree';
   for (const n of [a, b]) {
     const other = n === a ? b : a;
     n.chat = { other: other.id, at: time, topic, lead: n === a };
@@ -192,7 +199,8 @@ function streetConversation(a, add, button) {
         renderLife('social', a, { line: story.tip, place });
       });
   }
-  const story = streetStories[r.heard?.topic];
+  const heard = r.heard?.topic;
+  const story = streetStories[heard === 'kite' && life.street.kite?.freed ? 'kiteFree' : heard];
   if (!story) return;
   const place = placeByBlock.get(story.place);
   if (life.street.visitedAt?.[place.i] > r.heard.at)

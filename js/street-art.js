@@ -293,6 +293,8 @@ function voiceBoxes() {
   const candidates = (scene ? scene.people : [...people, ...cars])
     .filter(a => !a.dead && a.speech?.until > time && dist(a, p) <= 440)
     .sort((a, b) => dist(a, p) - dist(b, p));
+  const kite = !scene && p.kite && kiteScreenPoint();
+  const banner = kite && candidates.length ? $('feed').getBoundingClientRect() : null;
   for (const a of candidates) {
     const ax = Vw / 2 + (a.x - cam.x) * zoom,
       ay = Vh / 2 + (a.y - cam.y) * zoom;
@@ -305,6 +307,13 @@ function voiceBoxes() {
     for (const direction of [side, -side, side * 2, -side * 2]) {
       const y = ay + direction * offset;
       if (y < height / 2 + 5 || y > Vh - height / 2 - 5) continue;
+      if (kite) {
+        const kx = Vw / 2 + (kite.x - cam.x) * zoom;
+        const ky = Vh / 2 + (kite.y - cam.y) * zoom;
+        if (Math.abs(kx-x)<width/2+24*zoom && Math.abs(ky-y)<height/2+30*zoom) continue;
+        if (banner.height && y+height/2>banner.top && y-height/2<banner.bottom &&
+            x+width/2>banner.left && x-width/2<banner.right) continue;
+      }
       if (boxes.some(q => Math.abs(q.x - x) < (width + q.width) / 2 + 3 && Math.abs(q.y - y) < height + 3))
         continue;
       if (

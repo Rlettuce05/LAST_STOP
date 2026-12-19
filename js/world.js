@@ -411,6 +411,7 @@ const interiors = new Map();
 
 function enterBuilding(b) {
   if (p.car || !mayEnter(b)) return;
+  if (p.kite) foldKite();
   p.seat = null;
   stopAttack();
   streetSound('bell', b.door);
@@ -681,6 +682,7 @@ function gridPath({ w, h, grid }, s, t, weight) {
 
 function death() {
   if (mode !== 'play') return;
+  if (p.kite) foldKite();
   p.seat = null;
   mode = 'dead';
   clearControls();
@@ -769,7 +771,8 @@ function updateWorld(dt) {
     }
     if (mouse.active)
       p.dir = Math.atan2(cam.y + (mouse.y - Vh / 2) / zoom - p.y, cam.x + (mouse.x - Vw / 2) / zoom - p.x);
-    if (!p.evade && mouse.down) {
+    if (p.kite) kiteTick(dt);
+    else if (!p.evade && mouse.down) {
       p.seat = null;
       attack();
     } else if (!p.evade && keys.has('fire') && !assistAttack()) stopAttack();
@@ -828,6 +831,7 @@ function updateWorld(dt) {
     ch = Vh / (2 * zoom),
     cx = b.w <= cw * 2 ? b.w / 2 : clamp(p.x, cw, b.w - cw),
     cy = b.h <= ch * 2 ? b.h / 2 : clamp(p.y, ch, b.h - ch);
+  if (p.kite) cy = Math.min(cy, kiteCameraY());
   cam.x += (cx - cam.x) * Math.min(1, dt * 9);
   cam.y += (cy - cam.y) * Math.min(1, dt * 9);
 }

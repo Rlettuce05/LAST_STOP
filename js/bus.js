@@ -11,7 +11,7 @@ const busStops = [
     '住宅口',
     2,
     { x: 2540, y: 472 },
-    '公園を抜けて帰るところ。うちの子の赤い凧、凧の丘に引っかかったままでね。'
+    '公園を抜けて帰るところ。うちの子の赤い凧、凧の丘の街灯に引っかかったままでね。'
   ],
   [
     '工場通り',
@@ -238,7 +238,7 @@ function busPanel(i, add, button) {
   );
   if (s) add(busSchedule(s));
   else add('運転手募集中。車庫の入口で [J] を開いて応募できます。');
-  add('「' + stop.line + '」', 'conversation');
+  add('「' + kiteTip(stop) + '」', 'conversation');
   const guide = (label, q) =>
     button(label + ' を地図に記す', () => {
       waypoint = { x: q.x, y: q.y };
@@ -271,11 +271,11 @@ function busChat(add, button) {
       renderLife('social');
     });
   else {
-    add('「' + stop.line + '」', 'conversation');
+    add('「' + kiteTip(stop) + '」', 'conversation');
     button(
       b.saved ? 'メッセージに保存済み' : stop.place.name + ' をメッセージに残す',
       () => {
-        messageFrom(r.name, stop.line, stop.place.i);
+        messageFrom(r.name, kiteTip(stop), stop.place.i);
         b.saved = true;
         closeLife();
       },

@@ -129,8 +129,7 @@ function bakeQuarters(ctx) {
   }
 }
 function drawPlaces() {
-  const phase = partOfDay(),
-    dark = isEvening(),
+  const dark = isEvening(),
     hours = minuteOfDay() / 60;
   const visible = q =>
     Math.abs(q.x - cam.x) < Vw / (2 * zoom) + 350 && Math.abs(q.y - cam.y) < Vh / (2 * zoom) + 350;
@@ -169,44 +168,8 @@ function drawPlaces() {
   }
   for (const o of landmarks) {
     if (!visible(o)) continue;
-    if (o.i === 2) {
-      const y = phase === 'night' ? 136 : 235 + Math.sin(time * 1.1) * 23,
-        x = phase === 'night' ? 1540 : 1515 + Math.cos(time * 0.43) * 38;
-      line(1473, 400, x, y, '#f4ead483', 1);
-      poly(
-        [
-          [x, y - 19],
-          [x + 16, y],
-          [x, y + 25],
-          [x - 16, y]
-        ],
-        '#dc593f'
-      );
-      poly(
-        [
-          [x, y - 19],
-          [x + 16, y],
-          [x, y + 25]
-        ],
-        '#ffd898'
-      );
-      for (let j = 0; j < 4; j++)
-        line(
-          x + Math.sin(time * 3 + j) * 4,
-          y + 27 + j * 6,
-          x + Math.cos(time + j) * 7,
-          y + 33 + j * 6,
-          '#ffd49a',
-          2
-        );
-    }
-    if (o.i === 7 && dark) {
-      for (let j = 0; j < 12; j++) {
-        const a = (j * TAU) / 12;
-        if (j !== Math.floor(time * 2) % 12)
-          circ(1595 + 66 * Math.cos(a), 876 + 66 * Math.sin(a), 4, '#ffe39b');
-      }
-    }
+    if (o.i === 2) drawKitePark();
+    if (o.i === 7 && dark) drawWheelLights();
     if (o.i === 5 && showNight() != null) {
       const car = exhibitedCar();
       if (car) {

@@ -127,7 +127,7 @@ function routineStep(a, dt) {
   s.until = time + (pose === 'home' && !onDuty ? 65 : pose === 'host' && onDuty ? 23 : wait) + 0.01;
   s.pose = pose || 'walk';
   a.dir = pose === 'shop' || pose === 'watch' ? -Math.PI / 2 : pose === 'play' ? Math.PI : Math.PI / 2;
-  if (pose === 'host') talkBubble(a, isEvening() ? profile.night : profile.day, 4);
+  if (pose === 'host') talkBubble(a, localQuote(profile), 4);
   else if (pose === 'sit' && p.seat === 'row-bench' && !scene) {
     s.pose = 'chat';
     a.dir = ang(a, p);
@@ -275,8 +275,16 @@ function localChat(a, add, button) {
   const profile = localById.get(a.residentId);
   if (!profile) return;
   if (profile.place) {
-    add('「' + (isEvening() ? profile.night : profile.day) + '」');
-    button('近くの話を聞く', () => add(isEvening() ? profile.place.night : profile.place.day));
+    add('「' + localQuote(profile) + '」');
+    const here = !scene && !p.car && canTalkTo(a) && !a.panic;
+    if (profile.place === kiteHill) {
+      if (here && onKiteHill()) kitePanel(add, button);
+      else kiteGuide(button, kiteHill, '凧の丘を地図に記す');
+      if (life.street.kite?.soared) kiteGuide(button, kiteWheel, '風見百貨店の案内板を地図に記す');
+    } else if (profile.place === kiteWheel && here && dist(p, kiteWheel) < 130) kiteWheelPanel(add, button);
+    button('近くの話を聞く', () =>
+      add(profile.place === kiteHill ? hillNews() : isEvening() ? profile.place.night : profile.place.day)
+    );
     return;
   }
   const mina = profile === locals[0],

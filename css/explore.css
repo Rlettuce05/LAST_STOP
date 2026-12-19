@@ -337,3 +337,13 @@
     transform: translateX(-50%);
   }
 }
+
+@media (max-width: 880px) and (min-height: 500px) {
+  #hud.explore.flying #feed {
+    top: auto;
+    bottom: 228px;
+    left: 50%;
+    width: 88vw;
+    transform: translateX(-50%);
+  }
+}
