@@ -295,6 +295,15 @@ function placePanel(place, add, button) {
   add(place.history);
   add((place.i === 5 ? showNight() != null : isEvening()) ? place.night : place.day);
   if (place.i === 5) exhibitionMenu(add, button);
+  if (place.i === 9) {
+    const cafe = facilities.find(b => b.type === 'cafe');
+    add('NIGHT CAFE　' + doorState(cafe).label);
+    add('テーブルの右側は相席用です。注文せずに休んでも大丈夫。夜の配膳係も募集中。');
+    button('食堂の入口を地図に記す', () => {
+      waypoint = { ...cafe.door };
+      closeLife();
+    });
+  }
   renewalGuide(place.i, button, closeLife);
   if (d.safety < 46) add('夜の早じまいにご注意ください。');
   const other = placeByBlock.get(place.link);

@@ -383,3 +383,14 @@ body:has(#phoneOverlay:not(.hidden)) #hud {
     bottom: 12px;
   }
 }
+
+@media (pointer: coarse) and (max-width: 540px) {
+  body #hud.explore.serving #feed {
+    bottom: auto;
+    top: 105px;
+    left: auto;
+    right: 5px;
+    width: 39vw;
+    transform: none;
+  }
+}

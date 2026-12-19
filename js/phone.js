@@ -172,6 +172,7 @@ function phoneScreen(app) {
     text('赤い弧が閉じると相手が発砲します。建物や車の陰に入ると射線が切れます。駐車車両の横からの回り込みに注意。');
     head('暮らし');
     text('P スマホ　M 地図　J 仕事　B 経営　L 生活・資産　H 出頭');
+    text('夜更け食堂の各卓の右側で E を押すと、相席や食事ができます。仕事中は注文を受け、厨房で料理を受け取って同じ卓へ。');
     text('V 表示切替　U 音声　K 保存　Esc ポーズ・戻る');
     text('Tab・矢印で選択、Enter で決定。メニュー中は時間が止まります。');
   } else phoneContent(app, { text, head, button, go, leave, openEmp });
@@ -418,6 +419,7 @@ function phoneContent(app, { text, head, button, go, leave, openEmp }) {
         for (const site of facilities.filter(b => b.type === c.site)) {
           const d = blockId(site.door);
           text(site.name + '　' + quarterAt(d).name + '　賃金指数 ' + districts[d % 5].wage);
+          if (site.type === 'cafe') text(doorState(site).label + '　配膳と片付け。閉店時に精算します。');
           go(c.name + '　基本 $' + c.rate + '/時' + (careerEligible(c) ? '' : '　応募制限あり'), site.door);
         }
       break;

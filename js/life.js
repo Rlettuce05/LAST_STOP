@@ -196,6 +196,7 @@ function renderLife(tab, target, reply) {
       });
     return;
   }
+  if (tab === 'diner') return dinerPanel(target, add, button);
   if (tab === 'fleet') return fleetMenu(add, button);
   if (tab === 'paint') return paintMenu(target, add, button);
   if (tab === 'crime') {
@@ -257,6 +258,7 @@ function renderLife(tab, target, reply) {
       });
     }
     body.closest('.modal').scrollTop = 0;
+    tableChat(a, add, button);
     streetConversation(a, add, button);
     groupPanel(a, add, button);
     workplaceChat(a, add, button);

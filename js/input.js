@@ -5,13 +5,20 @@ function worldOptions() {
   let d = nearest(worldDrops(), 35);
   if (d) opts.push({ x: d.x, y: d.y, kind: 'drop', ref: d, label: '現金 $' + d.n + ' を拾う' });
   if (scene) {
-    opts.push({ ...scene.exit, kind: 'exit', label: '外へ出る' });
+    opts.push({ ...scene.exit, kind: 'exit', label: '外へ出る' }, ...dinerGuestOptions());
     for (const a of scene.actions) {
       if (a.kind === 'job') {
         if (mission) opts.push({ ...a, label: '依頼を中止　' + mission.name });
         else for (const offer of dispatchOffers()) opts.push({ ...a, ...offer });
-      } else if (a.kind === 'food') opts.push({ ...a, label: localMeal().name + ' $' + localMeal().price });
-      else opts.push(a);
+      } else if (a.kind === 'food') {
+        if (
+          scene.type !== 'cafe' ||
+          (doorState(scene.b).open &&
+            !scene.dining?.some(t => t.phase === 'tray') &&
+            (!cafeShift(scene) || dist(p, passPoint) >= 56))
+        )
+          opts.push({ ...a, label: localMeal().name + ' $' + localMeal().price });
+      } else opts.push(a);
     }
   } else {
     for (let b of facilities) {
@@ -116,12 +123,13 @@ function handleWorldAction(a) {
       tone('pickup');
       break;
     case 'food':
-      if (pay(localMeal().price)) {
-        regularVisit();
-        p.hp = Math.min(100, p.hp + 25);
-        career.hunger = Math.min(100, career.hunger + 45);
-        feed('食事をとり体力が回復した');
-      }
+      buyMeal();
+      break;
+    case 'cafeSeat':
+      openLife('diner', scene.dining[a.table]);
+      break;
+    case 'dinerWork':
+      serveTable(a);
       break;
     case 'ammo':
       if (pay(80)) {

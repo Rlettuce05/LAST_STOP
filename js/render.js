@@ -50,6 +50,9 @@ function resize() {
   canvas.height = Math.round(Vh * dpr);
   zoom = clamp(Math.min(Vw / 1050, Vh / 680), 0.55, 1.35);
   if (scene) zoom = Math.min(zoom, Vw / 800, Vh / 570);
+  // Leave the outer booths and pass between the two touch pads in landscape.
+  if (scene?.type === 'cafe' && Vw > Vh && touchDevice.matches)
+    zoom = Math.min(zoom, Math.max(0.36, (Vw - 276) / 700));
 }
 
 addEventListener('resize', resize);
@@ -189,6 +192,7 @@ function marker(q, color, label) {
 }
 
 function drawInterior() {
+  if (scene.dining) return drawDiner();
   rect(0, 0, 800, 570, '#adb4a3');
   for (let y = 16; y < 554; y += 32)
     for (let x = 16; x < 784; x += 32) {
@@ -327,7 +331,7 @@ function drawActor(a, player = false, showName = false) {
   }
   const seated = player
     ? a.seat
-    : (a.working || a.attention?.kneel || (!a.attention && a.routine?.pose === 'sit')) && !a.panic;
+    : (a.atTable || a.working || a.attention?.kneel || (!a.attention && a.routine?.pose === 'sit')) && !a.panic;
   let step =
     seated || a.chat || (player && !a.moving) ? 0 : Math.sin(a.step * 0.13) * (player && a.running ? 5 : 3);
   circ(3, 4, 13, '#1c30304f');
@@ -338,6 +342,7 @@ function drawActor(a, player = false, showName = false) {
   rect(-4, 5, 13, 5, c);
   circ(4, 0, 5.5, player ? '#d0b19a' : '#c3a58b');
   drawLocalOutfit(a);
+  if (a.atTable && !a.panic) drawDinerGuest(a);
   if (a.serviceRole) drawResponseGear(a);
   if (a.chat && !a.panic) drawGreeting(a, c);
   if (a.attention && !a.panic) {
@@ -681,6 +686,10 @@ function renderWorld() {
       drawActor(a, false, a === speaker);
   if (!p.car) drawActor(p, true);
   if (!scene) drawIncidentDetails();
+  else if (scene.dining) {
+    const carried = scene.dining.find(t => t.phase === 'tray');
+    if (carried) dinerTray(p.x+18, p.y+8, carried.dish);
+  }
   drawStreetVoices();
   for (let q of bullets) line(q.px, q.py, q.x, q.y, '#f6db9d', 1.8);
   if (!preferences.light)
@@ -779,7 +788,8 @@ function careerDraw() {
   let c = careerDef(),
     s = shift;
   if (scene) {
-    if (s?.target.inside && scene.b === careerSite()) marker(s.target, '#efdc80', s.label);
+    if (s?.target.inside && scene.b === careerSite() && !s.waiting)
+      marker(s.target, '#efdc80', s.id==='cafe'?'':s.label);
     return;
   }
   if (s?.returning) {

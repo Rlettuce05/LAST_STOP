@@ -20,12 +20,7 @@ const careers = [
     site: 'cafe',
     rate: 18,
     bonus: 12,
-    kind: 'inside',
-    tasks: [
-      ['注文を受ける', 635, 235],
-      ['料理を提供', 200, 290],
-      ['テーブルを片付ける', 400, 435]
-    ]
+    kind: 'inside'
   },
   {
     id: 'mechanic',
@@ -184,6 +179,7 @@ function careerHire(c, b) {
   career.id = c.id;
   career.site = site;
   career.next = Math.max(careerNow(), progress().nextWork || 0);
+  if (c.id === 'cafe') career.next = cafeStartAt(b, career.next);
   career.strikes = progress().discipline[c.id] || 0;
   feed(c.name + ' として登録しました');
   for (const hook of onCareerHire) hook(c, site);
@@ -224,6 +220,8 @@ function careerMenuRender() {
       ' / 次回 ' +
       careerTime(career.next)
     : '未就職。職場に行って [J] を押すと応募できます。';
+  if (c?.id === 'cafe' && !shift)
+    $('careerDescription').textContent += ' / ' + doorState(careerSite()).label + '。勤務は最長6時間、閉店まで。';
   $('careerAccount').textContent =
     '給与・利益 $' +
     career.income +
@@ -357,6 +355,10 @@ function careerStart() {
     feed('食事をとってから出勤してください', true);
     return false;
   }
+  if (c.id === 'cafe' && !doorState(b).open) {
+    feed('夜更け食堂は' + doorState(b).label);
+    return false;
+  }
   if (n > career.next + SHIFT_LATE) feed('遅刻扱いで出勤');
   shift = {
     id: c.id,
@@ -416,8 +418,13 @@ function careerStart() {
     if (!pool) cars.push(v);
     shift.vehicle = v;
   }
-  careerNextTask();
-  feed(c.name + ' / 6時間勤務を開始');
+  if (c.id === 'cafe') {
+    startCafeWork(shift, b);
+    feed('飲食店員・' + careerTime(shift.end) + 'まで / 各卓の右側で注文を聞く');
+  } else {
+    careerNextTask();
+    feed(c.name + ' / 6時間勤務を開始');
+  }
   return true;
 }
 
@@ -456,6 +463,7 @@ function careerNextTask() {
   let c = careerDef(),
     b = careerSite(),
     s = shift;
+  if (c.id === 'cafe') return suggestTable(s, interiors.get(b));
   s.rider = null;
   let pts = careerRoadPoints(b);
   let pos = scene ? scene.b.door : p;
@@ -553,7 +561,7 @@ function careerTaskDone() {
   career.tasks++;
   if (s.count === (c.kind === 'drive' ? 4 : c.kind === 'out' ? 5 : 6))
     feed('本日の業務報酬上限に到達。退勤できます');
-  feed(s.label + '：完了 (' + s.count + ')');
+  if (s.id !== 'cafe') feed(s.label + '：完了 (' + s.count + ')');
   tone('pickup');
   careerNextTask();
 }
@@ -562,6 +570,11 @@ function careerAct() {
   let s = shift,
     c = careerDef();
   if (!s || !c) return;
+  if (c.id === 'cafe') {
+    const next = careerOptions().find(o => dist(p, o) < 56);
+    if (next) serveTable(next);
+    return;
+  }
   if (c.kind === 'inside') {
     if (scene?.b !== careerSite() || dist(p, s.target) > 56) return;
     startWorkChallenge(c, s);
@@ -709,6 +722,7 @@ function careerEnd(reason, bad = false, returned = false) {
     if (returned) v.stored = true;
     else v.service = { kind: 'depot', target: s.depot, due: time + 20 };
   }
+  if (s.id === 'cafe') returnTray(interiors.get(careerSite()));
   shift = null;
   q.nextWork = Math.max(q.nextWork, (Math.floor(s.start / 1440) + 1) * 1440 + (s.start % 1440));
   career.next = q.nextWork;
@@ -762,6 +776,7 @@ function tickCareerCore(dt) {
     return;
   }
   if (!shift) {
+    if (c.id === 'cafe') career.next = cafeStartAt(careerSite(), career.next);
     if (n > career.next + SHIFT_ABSENCE) {
       career.next += 1440;
       career.missed++;
@@ -781,6 +796,13 @@ function tickCareerCore(dt) {
   if (s.returning) {
     if (s.vehicle.dead || n > s.returnDue + 120) careerEnd('会社回収・未返却', true);
     return;
+  }
+  if (s.id === 'cafe') {
+    if (!doorState(careerSite()).open) {
+      careerEnd('閉店・勤務終了', false);
+      return;
+    }
+    s.end = Math.min(s.end, cafeClosingTime(careerSite()));
   }
   if (n >= s.end) {
     if (s.vehicle) requestReturn(s);
@@ -871,6 +893,7 @@ function careerOptions() {
   let s = shift,
     c = careerDef();
   if (!s || p.car || !c) return [];
+  if (c.id === 'cafe') return cafeShift(scene) ? dinerTasks(scene) : [];
   if ((c.kind === 'inside' && scene?.b === careerSite()) || (c.kind === 'out' && !scene))
     return [{ ...s.target, kind: 'careerTask', label: s.label }];
   return [];
@@ -979,23 +1002,6 @@ function startWorkChallenge(c, s) {
       }));
       task.multi = true;
     }
-  } else if (c.id === 'cafe') {
-    if (index === 0) {
-      let items = ['コーヒー', '紅茶', 'トースト', 'スープ'],
-        n = choose(items);
-      select('客の注文「' + n + 'をお願いします」', items, items.indexOf(n));
-    } else if (index === 1) {
-      sequence(
-        '注文票：スープ → トースト → コーヒーの順に提供。',
-        ['コーヒー', 'スープ', 'トースト'],
-        [1, 2, 0]
-      );
-    } else
-      sequence(
-        '食器を下げ、テーブルを拭き、次の客の準備をする。',
-        ['テーブルを拭く', '食器を下げる', 'カトラリーを置く'],
-        [1, 0, 2]
-      );
   } else if (c.id === 'mechanic') {
     if (index === 0) {
       s.fault ??= Math.floor(rand(0, 3));
@@ -1146,6 +1152,7 @@ function shiftChoices(btn) {
   const s = shift,
     c = careerDef(),
     d = life.districts[blockId(careerSite().door)];
+  if (c.id === 'cafe') dinerMenu(s);
   if (c.id === 'retail') {
     $('careerDescription').textContent +=
       ' / 待ち ' + s.queue + '人・在庫 ' + d.stock + '・汚れ ' + s.needClean + '/4';

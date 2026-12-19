@@ -427,9 +427,13 @@ function enterBuilding(b) {
   feed(b.name + ' に入った');
   placeStaff(b);
   frontDesk();
+  prepareDiner(scene);
+  if (cafeShift(scene)) suggestTable(shift, scene);
 }
 
 function exitBuilding() {
+  returnTray(scene);
+  p.seat = null;
   stopAttack();
   p.evade = null;
   let b = scene.b;

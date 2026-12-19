@@ -403,7 +403,9 @@ function careerUI() {
     $('careerTaskLine').textContent =
       s.label +
       (s.target.inside && scene?.b === careerSite()
-        ? ' [E]'
+        ? s.waiting
+          ? ''
+          : ' [E]'
         : s.target.inside
         ? ' / 職場内'
         : ' / ' + Math.round(dist(pos, q) / 3) + 'm') +
@@ -520,6 +522,7 @@ function updateStreetHud() {
   lastCash = cash;
   root.classList.toggle('explore', !hudFull);
   root.classList.toggle('driving', !!p.car);
+  root.classList.toggle('serving', !!cafeShift(scene));
   const touchScreen = touchDevice.matches;
   if (touchScreen) updateTouchButtons();
   root.classList.toggle(
@@ -543,7 +546,7 @@ function updateStreetHud() {
   $('soundToggle').setAttribute('aria-pressed', String(soundEnabled));
   if (shift?.rider && shift.stage === 1 && p.car === shift.vehicle && !shift.returning)
     setPrompt('[T] 乗客と話す　[F] 降車');
-  else if (p.seat) setPrompt('[E] 立ち上がる');
+  else if (p.seat) setPrompt(tableNeighbor() ? '[T] 相席の人と話す　[E] 立つ' : '[E] 立ち上がる');
   else if (p.car && !atDepot() && !garageFuelTarget())
     setPrompt(touchScreen ? '' : '[F] 降車　[C] ホーン　[X] ライト');
   if (!scene) {
@@ -606,6 +609,9 @@ function updateStreetHud() {
   if (!hudFull) {
     $('mission').querySelector('strong').textContent = mission?.name || (shift ? '勤務中' : '出勤案内');
     if (!mission) $('objective').textContent = '';
+    if (cafeShift(scene))
+      $('careerLine').textContent =
+        '飲食店員　残り' + Math.ceil((shift.end - careerNow()) / 3) + '秒・' + shift.count + '件';
     if (!career.id) $('careerLine').textContent = '';
     if (!shift) $('careerTaskLine').textContent = '';
   }

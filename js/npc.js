@@ -110,7 +110,7 @@ function remember(id, text, delta = 0) {
 
 function canTalkTo(a) {
   if (!a.residentId || a.dead || a.onBoard || a.panic) return false;
-  if (dist(p, a) < 65) return true;
+  if (dist(p, a) < 65 || tableNeighbor()?.guest === a) return true;
   // The customer and the clerk must face the same counter.
   return (
     scene &&
@@ -133,6 +133,8 @@ function canTalkTo(a) {
 
 function nearResident() {
   if (p.car) return null;
+  const neighbor=tableNeighbor();
+  if (neighbor) return neighbor.guest;
   const nearby = worldPeople().filter(canTalkTo);
   return (
     nearby.find(a => a.role === 'clerk' && !a.offDuty) ||
@@ -219,6 +221,7 @@ function hurt(a, n, byPlayer = false) {
 }
 
 function pedestrianTick(elapsed) {
+  dinerTick(elapsed);
   const inside = scene;
   try {
     if (life.company?.leaving != null) leaveWork(elapsed);
@@ -279,7 +282,7 @@ function walkPeople(list, elapsed, outside) {
       a.target = null;
       a.fearPoint = null;
     }
-    if (a.role === 'clerk') continue;
+    if (a.role === 'clerk' || a.dining) continue;
     if (scene && customerStep(a, dt)) continue;
     if (a.lookUntil > time) continue;
     if (

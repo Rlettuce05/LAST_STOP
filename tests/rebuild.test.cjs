@@ -3232,3 +3232,389 @@ test('故障車から折り返す車は、接近中の対向車に譲り、十�
   });
   assert.deepEqual(result, Array(4).fill([false, false, true]));
 });
+
+test('夜更け食堂で応募し、歩いて注文を受け、厨房から同じ卓に運び、下げて精算する', async t => {
+  const page = await street(t);
+  const key = k => page.keyboard.press(k);
+  const wait = frames =>
+    page.evaluate(n => {
+      for (let i = 0; i < n; i++) update(0.02);
+      updateUI();
+      render();
+    }, frames);
+  const walk = async (k, frames) => {
+    await page.keyboard.down(k);
+    await wait(frames);
+    await page.keyboard.up(k);
+  };
+  const start = await page.evaluate(() => {
+    init(42);
+    play();
+    const b = facilities.find(b => b.type === 'cafe');
+    Object.assign(p, b.door);
+    return cash;
+  });
+  await key('e');
+  await key('j');
+  await page.getByRole('button', { name: /飲食店員.*応募/ }).click();
+  await page.getByRole('button', { name: /出勤 \// }).click();
+  await walk('d', 8);
+  await walk('w', 89);
+  await key('e');
+  assert.deepEqual(await page.evaluate(() => [mode, scene.dining[1].phase, shift.count]), [
+    'play',
+    'cooking',
+    0
+  ]);
+  await walk('d', 42);
+  await walk('w', 12);
+  await wait(124);
+  await key('e');
+  assert.deepEqual(await page.evaluate(() => [scene.dining[1].phase, shift.count]), ['tray', 0]);
+  await key('k');
+  assert.ok(await page.evaluate(() => loadGame()));
+  await walk('a', 42);
+  await walk('s', 12);
+  await key('e');
+  await key('e');
+  assert.deepEqual(await page.evaluate(() => [scene.dining[1].phase, shift.count]), ['eat', 1]);
+  await wait(660);
+  await key('e');
+  await key('e');
+  assert.equal(await page.evaluate(() => shift.count), 2);
+  await key('j');
+  await page.getByRole('button', { name: /退勤（/ }).click();
+  const result = await page.evaluate(() => [
+    shift,
+    life.slips[0].count,
+    cash,
+    life.slips[0].pay,
+    workRecord('cafe').good
+  ]);
+  assert.ok(result[3] > 0);
+  assert.deepEqual(result, [null, 2, start + result[3], result[3], 1]);
+});
+
+test('相席で食事代と回復を一度だけ適用し、常連の話から地図へ。相席は無料でもできる', async t => {
+  const page = await street(t, { touch: true });
+  await page.setViewportSize({ width: 375, height: 667 });
+  const action = async key => page.locator('#touch [data-key="' + key + '"]').tap();
+  const meal = await page.evaluate(() => {
+    init(42);
+    play();
+    enterBuilding(facilities.find(b => b.type === 'cafe'));
+    Object.assign(p, scene.dining[1].service);
+    p.hp = 40;
+    career.hunger = 25;
+    cash = 0;
+    updateUI();
+    render();
+    return localMeal();
+  });
+  await action('e');
+  assert.ok(await page.getByRole('button', { name: /を頼んで座る/ }).isDisabled());
+  await page.getByRole('button', { name: '座ってひと休み' }).tap();
+  await action('q');
+  await page.getByRole('button', { name: '相席した人に街の話を聞く' }).tap();
+  await page.getByRole('button', { name: '前に聞いた話の続きを聞く' }).tap();
+  await page.getByRole('button', { name: '第八駐車場 を地図に記す' }).tap();
+  assert.deepEqual(
+    await page.evaluate(() => {
+      const a = tableNeighbor().guest;
+      return [
+        cash,
+        p.hp,
+        career.hunger,
+        life.residents[a.residentId].friend,
+        dist(waypoint, placeByBlock.get(5)),
+        life.street.discoveries.includes('seen-5')
+      ];
+    }),
+    [0, 40, 25, 2, 0, false]
+  );
+  await action('e');
+  await page.evaluate(price => {
+    cash = price;
+    updateUI();
+  }, meal.price);
+  await action('e');
+  await page.getByRole('button', { name: /を頼んで座る/ }).tap();
+  assert.deepEqual(
+    await page.evaluate(() => [
+      cash,
+      p.hp,
+      career.hunger,
+      saveGame(),
+      loadGame(),
+      tableNeighbor()?.index,
+      p.mealUntil > time
+    ]),
+    [0, 65, 70, true, true, 1, true]
+  );
+  await action('e');
+  assert.equal(await page.evaluate(() => p.seat), null);
+});
+
+test('4卓の注文を並行して運ぶ。別の卓や古い操作では精算せず、店を出れば料理を厨房に戻す', async t => {
+  const page = await street(t);
+  const result = await page.evaluate(() => {
+    init(42);
+    play();
+    const b = facilities.find(b => b.type === 'cafe');
+    enterBuilding(b);
+    careerHire(
+      careers.find(c => c.id === 'cafe'),
+      b
+    );
+    careerStart();
+    const tick = n => {
+      for (let j = 0; j < n; j++) update(0.04);
+    };
+    tick(230);
+    const dishes = scene.dining.map(t => t.dish),
+      ids = scene.dining.map(t => t.guest.id);
+    for (const t of scene.dining) {
+      Object.assign(p, t.service);
+      interact();
+      interact();
+    }
+    const phases = scene.dining.map(t => t.phase);
+    exitBuilding();
+    tick(90);
+    enterBuilding(b);
+    const finished = scene.dining.map(t => t.phase);
+    Object.assign(p, passPoint);
+    interact();
+    interact();
+    const held = actionNear();
+    const ticket = careerOptions()[0];
+    Object.assign(p, scene.dining[3].service);
+    interact();
+    performAction(ticket);
+    const invalid = [!!held, shift.count, careerOptions().length];
+    exitBuilding();
+    tick(3);
+    enterBuilding(b);
+    const returned = scene.dining[0].phase;
+    const next = () => {
+      Object.assign(p, shift.target);
+      interact();
+    };
+    for (let i = 0; i < 4; i++) {
+      next();
+      next();
+      performAction(ticket);
+    }
+    tick(550);
+    const before = scene.dining.map(t => [t.phase, scene.people.includes(t.guest)]);
+    const state = snapshotWorld();
+    const replay = () => {
+      for (let i = 0; i < 4; i++) {
+        next();
+        interact();
+      }
+      tick(595);
+      const credit = shift.count;
+      careerEnd('退勤');
+      return {
+        credit,
+        credited: workRecord('cafe').tasks,
+        paid: life.slips[0].pay,
+        ids: scene.dining.map(t => t.guest.id),
+        members: scene.dining.map(t => scene.people.filter(a => a === t.guest).length),
+        friends: scene.dining.map(t => life.residents[t.guest.residentId].friend),
+        dishes: scene.dining.map(t => t.dish),
+        rngState
+      };
+    };
+    const first = replay();
+    restoreSnapshot(parseSnapshot(state));
+    return { phases, finished, invalid, returned, before, dishes, ids, first, second: replay() };
+  });
+  assert.deepEqual(result.phases, Array(4).fill('cooking'));
+  assert.deepEqual(result.finished, Array(4).fill('ready'));
+  assert.deepEqual(result.invalid, [false, 0, 1]);
+  assert.equal(result.returned, 'ready');
+  assert.deepEqual(result.before, Array(4).fill(['dirty', false]));
+  assert.deepEqual(result.first, result.second);
+  assert.equal(result.first.credit, 8);
+  assert.equal(result.first.credited, 6);
+  assert.ok(result.first.paid > 0);
+  assert.deepEqual(result.first.ids, result.ids);
+  assert.deepEqual(result.first.members, [1, 1, 1, 1]);
+  assert.deepEqual(result.first.friends, [2, 2, 2, 2]);
+  assert.equal(new Set(result.dishes).size, 4);
+  assert.notDeepEqual(result.first.dishes, result.dishes);
+});
+
+test('夜更け食堂の客は退店後も同じ時刻に行動し、店外から戻る。店内の進行や描画は街の乱数を消費しない', async t => {
+  const page = await street(t);
+  const results = await page.evaluate(() => {
+    const runs = [];
+    for (const seed of [7, 42, 173]) {
+      for (const away of [false, true]) {
+        init(seed);
+        play();
+        const b = facilities.find(b => b.type === 'cafe');
+        enterBuilding(b);
+        const room = scene;
+        if (away) exitBuilding();
+        const before = rngState,
+          phases = new Set();
+        let overlap = 0;
+        for (let j = 0; j < 2400; j++) {
+          time += 0.04;
+          dinerTick(0.04);
+          if (!away && j % 30 === 0) render();
+          for (const t of room.dining) {
+            phases.add(t.phase);
+            if (room.people.filter(a => a === t.guest).length > 1) overlap++;
+          }
+        }
+        if (away) enterBuilding(b);
+        runs.push({
+          seed,
+          same: before === rngState,
+          overlap,
+          phases: [...phases].sort(),
+          data: room.dining.map(t => [t.visits, t.phase, t.guest.x, t.guest.y])
+        });
+      }
+    }
+    return runs;
+  });
+  for (let i = 0; i < results.length; i += 2) {
+    const a = results[i];
+    assert.deepEqual(a, results[i + 1]);
+    assert.ok(a.same && a.data.every(row => row[0] >= 2));
+    assert.deepEqual(a.phases, ['away', 'cooking', 'dirty', 'eat', 'leave', 'order', 'ready', 'walk']);
+    assert.equal(a.overlap, 0);
+  }
+});
+
+test('食堂での閉店中の応募と治安による早じまい。勤務も客席も閉じ、二重に精算しない', async t => {
+  const page = await street(t);
+  const result = await page.evaluate(() => {
+    init(42);
+    play();
+    const b = facilities.find(b => b.type === 'cafe');
+    Object.assign(p, b.door);
+    time = (1440 + 12 * 60 - 1060) / 3;
+    careerHire(
+      careers.find(c => c.id === 'cafe'),
+      b
+    );
+    enterBuilding(b);
+    const closed = [
+      career.next,
+      careerStart(),
+      dinerGuestOptions().length,
+      worldOptions().some(a => a.kind === 'food')
+    ];
+    time = (1440 + 23 * 60 - 1060) / 3;
+    career.next = careerNow();
+    const started = careerStart();
+    const before = shift.end;
+    life.districts[blockId(b.door)].safety = 30;
+    update(0.04);
+    const after = shift.end;
+    time = (2880 + 120 - 1060) / 3;
+    update(0.04);
+    update(0.04);
+    return [
+      closed,
+      started,
+      before,
+      after,
+      shift,
+      life.slips.length,
+      life.slips[0].pay,
+      dinerGuestOptions().length,
+      career.missed
+    ];
+  });
+  assert.deepEqual(result, [[2400, false, 0, false], true, 3120, 3000, null, 1, 0, 0, 0]);
+});
+
+test('食堂の勤務中、受取口の端で調理中に操作してもレジで定食を購入しない', async t => {
+  const page = await street(t);
+  const state = await page.evaluate(() => {
+    init(42);
+    play();
+    enterBuilding(facilities.find(b => b.type === 'cafe'));
+    careerHire(
+      careers.find(c => c.id === 'cafe'),
+      scene.b
+    );
+    careerStart();
+    Object.assign(p, scene.dining[1].service);
+    interact();
+    const start = cash;
+    Object.assign(p, { x: 590, y: 195 });
+    interact();
+    const waiting = [scene.dining[1].phase, cash - start];
+    for (let j = 0; j < 90; j++) update(0.04);
+    interact();
+    interact();
+    const held = [scene.dining[1].phase, cash - start];
+    Object.assign(p, scene.dining[1].service);
+    interact();
+    Object.assign(p, { x: 635, y: 190 });
+    interact();
+    return [waiting, held, start - cash === localMeal().price];
+  });
+  assert.deepEqual(state, [['cooking', 0], ['tray', 0], true]);
+});
+
+test('食堂の大きな文字設定で、タッチパッドと勤務表示が客席・配膳場所・厨房を塞がない', async t => {
+  const page = await street(t, { touch: true });
+  await page.evaluate(() => {
+    init(42);
+    play();
+    preferences.large = true;
+    document.body.classList.add('largeText');
+    enterBuilding(facilities.find(b => b.type === 'cafe'));
+    careerHire(
+      careers.find(c => c.id === 'cafe'),
+      scene.b
+    );
+    careerStart();
+    Object.assign(p, scene.dining[2].service);
+    interact();
+    for (let i = 0; i < 100; i++) update(0.04);
+  });
+  for (const [width, height] of [
+    [320, 568],
+    [375, 667],
+    [568, 320],
+    [667, 375],
+    [960, 540],
+    [1280, 720]
+  ]) {
+    await page.setViewportSize({ width, height });
+    const covered = await page.evaluate(() => {
+      resize();
+      updateUI();
+      render();
+      const controls = ['#mission', '#touch .pad', '#touch .actions'].map(id =>
+        document.querySelector(id).getBoundingClientRect()
+      );
+      const areas = [{ ...passPoint, w: 7, h: 7 }];
+      for (const t of scene.dining) {
+        areas.push(
+          { ...t.seat, w: 6, h: 6 },
+          { ...t.service, w: 6, h: 6 },
+          { x: t.seat.x + 69, y: t.seat.y + 33, w: 36, h: 11 }
+        );
+      }
+      return areas.filter(q => {
+        const x = innerWidth / 2 + (q.x - cam.x) * zoom,
+          y = innerHeight / 2 + (q.y - cam.y) * zoom;
+        return controls.some(
+          r => x + q.w > r.left && x - q.w < r.right && y + q.h > r.top && y - q.h < r.bottom
+        );
+      });
+    });
+    assert.deepEqual(covered, [], width + 'x' + height);
+  }
+});

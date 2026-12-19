@@ -315,3 +315,25 @@
     display: none;
   }
 }
+
+/* Keep the service aisle and all four tables visible on a short screen. */
+@media (max-height: 540px) and (min-aspect-ratio: 4/3) {
+  #hud.explore.serving #mission {
+    position: fixed;
+    inset: 6px auto auto 51%;
+    transform: translateX(-50%);
+    width: min(34vw, 238px);
+    padding: 5px 9px;
+    margin: 0;
+  }
+  #hud.explore.serving #mission:not(:has(#objective:not(:empty))) .card-head {
+    display: none;
+  }
+  #hud.explore.serving #feed {
+    top: auto;
+    bottom: 48px;
+    left: 50%;
+    width: min(42vw, 310px);
+    transform: translateX(-50%);
+  }
+}
