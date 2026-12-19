@@ -214,6 +214,9 @@ function drawLamps(v) {
   if (v.hornAt != null && time - v.hornAt < 0.6) {
     for (const y of [-1, 1]) line(24, y * 13, 35, y * 20, '#ffe9a1', 2);
   }
+  if (v.braking && v.driver && !preferences.light) {
+    for (const side of [-8, 8]) glow(-26, side, 11, '#ff432682');
+  }
   if (!v.driver || !(v.lamps ?? isEvening())) return;
   const light = g.createLinearGradient(23, 0, 121, 0);
   light.addColorStop(0, '#ffecaa73');

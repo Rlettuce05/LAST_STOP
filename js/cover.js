@@ -54,7 +54,7 @@ function footContact(v, x, y) {
   return { dx: nx * c - ny * s, dy: nx * s + ny * c, d };
 }
 
-// Slide along parked bodywork, including during a dodge. A car left over the
+// Slide along bodywork, including during a dodge. A car left over the
 // player by a service call or a legacy save must never trap them inside it.
 function moveOnFoot(dx, dy) {
   // Use the feet, not the shoulders. You can lean over a door to board.
@@ -65,7 +65,12 @@ function moveOnFoot(dx, dy) {
       y = p.y + dy / steps;
     if (!scene)
       for (const v of cars) {
-        if (v.dead || v.driver || v.traffic || Math.abs(v.speed) > 1) continue;
+        if (v.dead || (!v.traffic && (v.driver || Math.abs(v.speed) > 1))) continue;
+        if (v.traffic && steppingIntoTurn(v, p, x, y)) {
+          x = p.x;
+          y = p.y;
+          break;
+        }
         const contact = footContact(v, x, y);
         if (!contact?.d) continue;
         const adjust = (footRadius - contact.d) / contact.d;

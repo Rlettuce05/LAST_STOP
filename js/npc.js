@@ -49,7 +49,10 @@ function steer(a, b, s, dt, smart = false) {
   if (d < 3) return;
   a.dir = ang(a, q);
   const length = Math.min(d, s * dt);
-  const hit = move(a, Math.cos(a.dir) * length, Math.sin(a.dir) * length);
+  const dx = Math.cos(a.dir) * length,
+    dy = Math.sin(a.dir) * length;
+  if (waitForPass(a, dx, dy)) return true;
+  const hit = move(a, dx, dy);
   a.step += length;
   return hit;
 }
@@ -63,7 +66,7 @@ function returnToRoute(a, goal, dt) {
   }
   const hit = steer(a, a.detour?.[0] || passRestArea(a, goal), 54, dt);
   if (hit && !(a.retryRouteAt > time)) {
-    a.detour = findPath(a, goal);
+    a.detour = !scene && inStreet(a) ? streetRoute(a, goal, null, true) : findPath(a, goal);
     a.retryRouteAt = time + 1;
   }
 }

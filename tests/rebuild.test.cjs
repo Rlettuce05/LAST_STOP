@@ -1438,6 +1438,7 @@ test('7か所すべての目印の間を同行者が徒歩で移動できる', a
           inviteResident(a, q);
           for (let i = 0; i < 300 && life.company.mode === 'meet'; i++) {
             time += 0.2;
+            trafficTick(0.2);
             companyStep(a, 0.2, null);
           }
           if (life.company.mode !== 'wait' || dist(a, q) > 30 || blocked(a.x, a.y, a.r))
@@ -1534,8 +1535,15 @@ test('徒歩と運転で配送・回収・特急便を2周し、渋滞から復�
         quoted = 0;
       // Only steer with the regular movement keys. The simulation and collisions run for every step.
       function walk(q, range = 24) {
-        const path = [...findPath(p, q), q];
+        // Outdoor trips use the walking route a player sees on the map.
+        // The old indoor grid can run down an oncoming traffic lane.
+        let path = [...(scene ? findPath(p, q) : guidance(p, q)), q];
+        let previous = { x: p.x, y: p.y };
         for (let n = 0; n < 1600 && dist(p, q) > range; n++) {
+          if (!scene && n && n % 26 === 0) {
+            if (dist(previous, p) < 12) path = [...guidance(p, q), q];
+            previous = { x: p.x, y: p.y };
+          }
           while (path.length > 1 && dist(p, path[0]) < 9) path.shift();
           const dx = path[0].x - p.x,
             dy = path[0].y - p.y;
@@ -2005,6 +2013,7 @@ test('受付のある全10施設から7つの目印まで往復し、交代が�
           const ok = inviteResident(a, { x: spot.x, y: spot.y });
           for (let j = 0; j < 1100 && life.company?.mode !== 'wait'; j++) {
             time += 0.1;
+            trafficTick(0.1);
             pedestrianTick(0.1);
           }
           const arrived =
@@ -2012,6 +2021,7 @@ test('受付のある全10施設から7つの目印まで往復し、交代が�
           groupCommand('return');
           for (let j = 0; j < 1600 && a.offDuty; j++) {
             time += 0.1;
+            trafficTick(0.1);
             pedestrianTick(0.1);
           }
           if (
@@ -4414,16 +4424,19 @@ test('徒歩で凧の丘を訪れ、夜の街灯から糸を外して凧を上�
     play();
   });
   const key = k => page.keyboard.press(k);
-  const walk = async (k, n) => {
+  const walk = async (k, n, untilY = null) => {
     if (k) {
       await page.keyboard.down('Shift');
       await page.keyboard.down(k);
     }
-    await page.evaluate(n => {
-      for (let j = 0; j < n; j++) update(0.04);
-      updateUI();
-      render();
-    }, n);
+    await page.evaluate(
+      ([n, untilY]) => {
+        for (let j = 0; j < n && (untilY == null || p.y < untilY); j++) update(0.04);
+        updateUI();
+        render();
+      },
+      [n, untilY]
+    );
     if (k) {
       await page.keyboard.up(k);
       await page.keyboard.up('Shift');
@@ -4468,9 +4481,13 @@ test('徒歩で凧の丘を訪れ、夜の街灯から糸を外して凧を上�
   assert.match(await page.locator('#lifeBody').innerText(), /刺繍は風見百貨店/);
   assert.doesNotMatch(await page.locator('#lifeBody').innerText(), /引っかかった/);
   await click(/次の手がかり.*風見百貨店/);
-  await walk('a', 23);
-  await walk('s', 75);
-  await walk('d', 38);
+  // Cross on the east stripes (x ≈ 1265), clear of the waiting queue.
+  await walk('a', 26);
+  // A turning car can delay the crossing. Continue until the pavement
+  // beside the destination is reached, with a hard limit on the wait.
+  await walk('s', 170, await page.evaluate(() => waypoint.y - 4));
+  assert.ok(await page.evaluate(() => Math.abs(p.y - waypoint.y) < 6));
+  await walk('d', 41);
   await key('e');
   await click(/リボンを青と白/);
   await resume();
@@ -5189,17 +5206,19 @@ test('開始地点で60秒待っても通過車は自分の車の乗車操作を
       init(42);
       play();
       const own = nearCar();
-      let changes = 0,
-        passed = false;
+      let changes = 0;
       for (let j = 0; j < 1500; j++) {
         update(0.04);
         if (nearCar() !== own) changes++;
-        if (cars.some(v => v.traffic && dist(p, v) < dist(p, own))) passed = true;
       }
+      // Drivers now yield before the pedestrian crossing. Also check a
+      // closer passing car explicitly, without relying on traffic clipping us.
       const traffic = cars.find(v => v.traffic && !v.dead && !v.eventLocked && dist(v, p) > 200);
+      Object.assign(traffic, { x: p.x + 35, y: p.y, dir: Math.PI / 2 });
+      const preferred = dist(p, traffic) < dist(p, own) && nearCar() === own;
       p.x = traffic.x;
       p.y = traffic.y;
-      return [own.owned, passed, changes, nearCar() === traffic];
+      return [own.owned, preferred, changes, nearCar() === traffic];
     }),
     [true, true, 0, true]
   );
@@ -5401,4 +5420,138 @@ test('探索と詳細の両表示で近くの行動や既存ボタンの中央�
       assert.deepEqual(blocked, [], width + ' × ' + height);
     }
   }
+});
+
+test('横断中に保存して再開しても車は停止線で待ち、渡り終えると進む', async t => {
+  const page = await street(t);
+  const result = await page.evaluate(() => {
+    init(42);
+    play();
+    const edge = lanes.findIndex(l => l.from === 0 && l.to === 1),
+      next = lanes.findIndex(l => l.from === 1 && l.to === 2);
+    const v = Object.assign(vehicle(1010, 624, 0, '#dc8751', true), {
+      edge,
+      along: 330,
+      stopped: 0,
+      cruise: 98,
+      speed: 96,
+      destination: 2,
+      next
+    });
+    cars = [...cars.filter(c => !c.traffic), v];
+    Object.assign(p, { x: 1135, y: 624 });
+    for (let i = 0; i < 38; i++) update(0.04);
+    const before = v.x;
+    const saved = saveGame() && loadGame();
+    const car = cars.find(o => o.id === v.id);
+    for (let i = 0; i < 8; i++) update(0.04);
+    const halted =
+      car.braking &&
+      car.speed === 0 &&
+      car.yielding > 0 &&
+      car.x === before &&
+      car.x + 25 < 1200 - 73 &&
+      car.speech?.until > time;
+    keys.add('s');
+    for (let i = 0; i < 18; i++) update(0.04);
+    keys.clear();
+    for (let i = 0; i < 98; i++) update(0.04);
+    return [saved, halted, car.x > 1300 && car.speed > 0 && !car.yielding && !car.braking];
+  });
+  assert.deepEqual(result, [true, true, true]);
+});
+
+test('横断する住民は譲ってくれた運転手に応じる。乗客や屋内の主人公は車道を塞がない', async t => {
+  const page = await street(t);
+  assert.deepEqual(
+    await page.evaluate(() => {
+      init(42);
+      play();
+      const edge = lanes.findIndex(l => l.from === 0 && l.to === 1),
+        next = lanes.findIndex(l => l.from === 1 && l.to === 2);
+      const v = Object.assign(vehicle(950, 624, 0, '#dc8751', true), {
+        edge,
+        along: 270,
+        stopped: 0,
+        cruise: 98,
+        speed: 96,
+        destination: 2,
+        next
+      });
+      cars = [...cars.filter(c => !c.traffic), v];
+
+      Object.assign(p, { x: 1100, y: 497 });
+      const a = people[6];
+      Object.assign(a, {
+        x: 1135,
+        y: 504,
+        route: [
+          { x: 1135, y: 696 },
+          { x: 1230, y: 696 }
+        ],
+        idx: 0
+      });
+      for (let i = 0; i < 99; i++) {
+        update(0.04);
+        if (a.thankedAt && time - a.thankedAt > 0.28) break;
+      }
+      const thanked =
+        !!a.thankedAt && a.speech?.text === 'ありがとう！' && v.speech?.until > time && v.braking;
+      const passenger = Object.assign(actor(a.x, a.y), { onBoard: true });
+      const dead = Object.assign(actor(a.x, a.y), { dead: true });
+      people = [a, passenger, dead];
+      Object.assign(p, { x: a.x, y: a.y });
+      const outside = roadWalkers();
+      scene = interior(facilities[0]);
+      const inside = roadWalkers();
+      return [thanked, outside.length, outside.includes(p), inside.length, inside.includes(a)];
+    }),
+    [true, 2, true, 1, true]
+  );
+});
+
+test('右折車の前を住民が横切るとき、隣の列の先頭と互いに待ち続けない', async t => {
+  const page = await street(t);
+  const result = await page.evaluate(() => {
+    init(42);
+    play();
+    const edge = lanes.findIndex(l => l.from === 7 && l.to === 11),
+      next = lanes.findIndex(l => l.from === 11 && l.to === 10);
+    const v = Object.assign(vehicle(2376, 1690, Math.PI / 2, 'gray', true), {
+      edge,
+      along: 410,
+      cruise: 90,
+      speed: 0,
+      stopped: 1,
+      yielding: 1,
+      destination: 10
+    });
+    const t = turnPath(v, next);
+    t.u = 0.7545;
+    beginTurn(v, t);
+    Object.assign(v, turnPoint(t, t.u), { dir: 2.63 });
+    const queued = Object.assign(vehicle(2290, 1824, 0, 'white', true), {
+      edge: lanes.findIndex(l => l.from === 10 && l.to === 11),
+      along: 410,
+      stopped: 1,
+      cruise: 90,
+      speed: 0,
+      destination: 7
+    });
+    cars = [v, queued];
+    const a = actor(2328, 1793.28);
+    people = [a];
+    const end = { x: 2494, y: 1894 };
+    a.detour = streetRoute(a, end, null, true);
+    let touched = false;
+    for (let i = 0; i < 32; i++) {
+      time += 0.16;
+      advanceTraffic(v, 0.16);
+      advanceTraffic(queued, 0.16);
+      if (i % 2 === 1) returnToRoute(a, end, 0.32);
+      if (cars.some(o => footContact(o, a.x, a.y))) touched = true;
+    }
+    return [v.edge === next, lanes[queued.edge].to === 7 && !queued.turn, a.y > 1860, touched];
+  });
+  assert.deepEqual(result, [true, true, true, false]);
 });

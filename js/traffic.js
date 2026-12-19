@@ -113,35 +113,45 @@ function turnPoint(t, u) {
     inv ** 3 * t.start[k] + 3 * inv ** 2 * u * t.a[k] + 3 * inv * u ** 2 * t.b[k] + u ** 3 * t.end[k];
   return { x: pos('x'), y: pos('y') };
 }
-function beginTurn(v, next, along = 0) {
+function turnPath(v, next, along = 0) {
   const l = lanes[v.edge],
     out = lanes[next],
     end = lanePoint(out, along),
     bend = along > 0 ? 8 : l.from === out.to ? 33 : 54;
-  v.turn = {
+  return {
     next,
     along,
     start: { x: v.x, y: v.y },
-    a: { x: v.x + bend * l.dx, y: v.y + bend * l.dy },
+    a: v.turn
+      ? { x: v.x + 18 * Math.cos(v.dir), y: v.y + 18 * Math.sin(v.dir) }
+      : { x: v.x + bend * l.dx, y: v.y + bend * l.dy },
     b: { x: end.x - bend * out.dx, y: end.y - bend * out.dy },
     end,
     u: 0,
     length: Math.max(78, dist(v, end) + 18)
   };
+}
+function beginTurn(v, path) {
+  v.turn = path;
   v.waitSince = null;
   v.next = null;
 }
+// The painted crossing ends 73 px from the junction centre. Keep the
+// 25 px nose outside the stripes, plus room for a pedestrian's feet.
+const stopBack = 30;
 function yieldJunction(v, l) {
   const ahead = lanes[v.next];
   for (const o of cars) {
     if (o === v) continue;
     if (o.traffic && !o.dead) {
       if (o.turn && !o.turn.along && lanes[o.edge].to === l.to) return true;
+      if (o.turn?.next === v.next && o.turn.along < 80) return true;
       if (
         !o.turn &&
+        !o.yielding &&
         lanes[o.edge].to === l.to &&
         o.waitSince != null &&
-        o.along >= lanes[o.edge].length - 8 &&
+        o.along >= lanes[o.edge].length - stopBack - 8 &&
         (o.waitSince < v.waitSince || (o.waitSince === v.waitSince && o.id < v.id))
       )
         return true;
@@ -151,8 +161,9 @@ function yieldJunction(v, l) {
   }
   return false;
 }
-function advanceTraffic(v, dt) {
+function advanceTraffic(v, dt, walkers = roadWalkers()) {
   const l = lanes[v.edge];
+  let yielding = null;
   let travel = Infinity,
     target = (v.cruise * districts[blockId(v) % 5].traffic) / 100;
   if (!v.turn) {
@@ -168,16 +179,32 @@ function advanceTraffic(v, dt) {
         obstacle = other;
       }
     }
+    const crossing = walkerAhead(v, l, left, walkers);
+    if (crossing && crossing.gap < travel) {
+      travel = crossing.gap;
+      yielding = crossing.person;
+      obstacle = null;
+    }
     if (left < 120) {
       v.waitSince ??= time;
       v.next ??= chooseExit(v);
-      if (left < 1 && !yieldJunction(v, l)) beginTurn(v, v.next);
-      else {
-        travel = Math.min(travel, left);
+      if (left <= stopBack + 1 && !yieldJunction(v, l)) {
+        let plan = turnPath(v, v.next);
+        const blocked = turnCrossing(plan, walkers);
+        if (blocked) {
+          yielding = blocked.person;
+          plan = v.yielding >= 2.5 && alternateTurn(v, v.next, walkers);
+          if (plan) v.replans = (v.replans || 0) + 1;
+        }
+        if (plan) beginTurn(v, plan);
+      }
+      if (!v.turn) {
+        travel = Math.min(travel, Math.max(0, left - stopBack));
         target = Math.min(target, 64);
       }
     }
-    if (obstacle && v.stopped >= 2.5 && !(v.complaintAt > time)) driverComplaint(v, obstacle);
+    if (obstacle && !obstacle.yielding && v.stopped >= 2.5 && !(v.complaintAt > time))
+      driverComplaint(v, obstacle);
     if (v.stopped >= 4 && !v.turn) {
       // A safe gap can pass between route searches. Recheck clearance every
       // traffic tick, keeping the same braking distance for oncoming cars.
@@ -186,26 +213,30 @@ function advanceTraffic(v, dt) {
       // On the opposite lane the merge point is at distance "left" from its start.
       // Once a car is past that point, only its tail needs to clear the turn.
       if (
-        obstacle &&
-        (!obstacle.traffic || obstacle.dead) &&
-        left > 65 &&
+        ((obstacle && (!obstacle.traffic || obstacle.dead) && left > 65) || (yielding && left > 1)) &&
+        !turnCrossing(turnPath(v, reverse, left), walkers) &&
         !cars.some(o => {
           if (o === v) return false;
           const gap = dist(o, point);
           if (!o.traffic) return gap < 39;
+          // A driver already committed to this exit needs the whole merge
+          // zone even if its current edge is still inside the junction.
+          if (o.turn?.next === reverse && Math.abs(o.turn.along - left) < 175) return true;
           if (o.edge !== reverse) return gap < 45;
           const passed = !o.turn && o.along > left;
           return gap < (passed ? 55 : 175);
         })
       ) {
-        beginTurn(v, reverse, left);
+        beginTurn(v, turnPath(v, reverse, left));
         v.destination = null;
         v.replans = (v.replans || 0) + 1;
       } else if (time - (v.replanAt ?? -10) > 2) {
         v.next =
-          left < 1 && cars.some(o => !o.traffic && dist(o, junctions[l.to]) < 70) ? reverse : chooseExit(v);
+          left <= stopBack + 1 && cars.some(o => !o.traffic && dist(o, junctions[l.to]) < 70)
+            ? reverse
+            : chooseExit(v);
         // Rerouting must not send a waiting car to the back of the junction queue.
-        if (left >= 1) v.waitSince = null;
+        if (left > stopBack + 1) v.waitSince = null;
         v.replanAt = time;
         v.replans = (v.replans || 0) + 1;
       }
@@ -213,9 +244,21 @@ function advanceTraffic(v, dt) {
   }
   if (v.turn) {
     target = 64;
-    travel = Infinity;
+    const crossing = turnCrossing(v.turn, walkers);
+    travel = crossing?.gap ?? Infinity;
+    yielding = crossing?.person;
+    if (yielding && !v.turn.along && v.yielding >= 2.5 && v.stopped >= 2) {
+      const plan = alternateTurn(v, v.turn.next, walkers);
+      if (plan) {
+        beginTurn(v, plan);
+        v.replans = (v.replans || 0) + 1;
+        travel = Infinity;
+        yielding = null;
+      }
+    }
   }
   const desired = Math.min(target, Math.sqrt(2 * 135 * Math.max(0, travel)));
+  v.braking = desired < v.speed - 1 || travel < 2;
   v.speed += clamp(desired - v.speed, -210 * dt, 105 * dt);
   let step = Math.max(0, Math.min(travel, v.speed * dt)),
     q;
@@ -237,14 +280,18 @@ function advanceTraffic(v, dt) {
     q = lanePoint(l, v.along);
   }
   if (step > 0) {
-    v.dir = ang(v, q);
+    // End a curve aligned with the new lane. Keeping the last chord's
+    // angle until the next step would sweep the tail over waiting feet.
+    v.dir = v.turn ? ang(v, q) : Math.atan2(lanes[v.edge].dy, lanes[v.edge].dx);
     v.x = q.x;
     v.y = q.y;
   } else v.speed = 0;
   v.stopped = v.speed < 2 ? v.stopped + dt : 0;
+  signalYield(v, yielding, dt);
 }
 function trafficTick(dt) {
   let active = 0;
+  const walkers = roadWalkers();
   roadClock += dt;
   for (const v of cars) {
     if (v.pullOver) {
@@ -282,7 +329,7 @@ function trafficTick(dt) {
     if (v.traffic) {
       v.pending = (v.pending || 0) + dt;
       if (v.pending >= 0.16 || (!scene && dist(p, v) < 610)) {
-        advanceTraffic(v, v.pending);
+        advanceTraffic(v, v.pending, walkers);
         v.pending = 0;
       }
     } else if (!scene || !v.police) carUpdate(v, dt);
@@ -386,6 +433,7 @@ function boardCar(v) {
   const approach = (p.x - v.x) * Math.cos(v.dir) + (p.y - v.y) * Math.sin(v.dir);
   p.boardSide = (p.y - v.y) * Math.cos(v.dir) - (p.x - v.x) * Math.sin(v.dir) < 0 ? -1 : 1;
   p.boardEnd = Math.abs(approach) > 25 ? Math.sign(approach) * 35 : 0;
+  delete v.yielding;
   v.driver = 'player';
   v.traffic = false;
   v.police = false;

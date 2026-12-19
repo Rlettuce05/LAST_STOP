@@ -38,16 +38,31 @@ function drivingCost(index, dx, dy) {
   if (offset === 24 || Math.max(Math.abs(point.offX), Math.abs(point.offY)) <= 48) return 1;
   return offset === 0 || offset === 48 ? 2 : 3;
 }
-// Prefer a short crossing to walking along a traffic lane when leading a friend.
-function guideCost(index) {
-  return roadGrid.points[index].surface === 'road' ? 4 : 1;
+// The outer row of 24 px grid points runs through the painted stripes,
+// 72 px to either side of an intersection. Prefer the pavement and crossings
+// without forcing a long detour when the destination is in the road.
+function walkingCost(index, dx, dy) {
+  const { surface, offX, offY, x, y } = roadGrid.points[index];
+  if (surface !== 'road') return 1;
+  const interior = x >= S - 72 && y >= S - 72 && x <= WW - S + 72 && y <= WH - S + 72;
+  if (
+    interior &&
+    ((dx && Math.abs(offY) === 72 && Math.abs(offX) <= 72) ||
+      (dy && Math.abs(offX) === 72 && Math.abs(offY) <= 72))
+  )
+    return 2;
+  return 4;
 }
 function streetRoute(start, target, car, leading = false) {
   const base = guidanceGrid();
   const { w, h, points } = base;
   const grid = (car ? base.grid : base.walking).slice();
   const parked = cars.filter(
-    v => v !== car && !v.dead && !v.traffic && Math.abs(v.speed) < 1 && (car || !v.driver)
+    v =>
+      v !== car &&
+      !v.dead &&
+      Math.abs(v.speed) < 1 &&
+      (v.traffic ? !car && v.stopped > 0.3 : car || !v.driver)
   );
   function nearby(q, r, visit) {
     const x = Math.round(q.x / roadStep),
@@ -86,7 +101,7 @@ function streetRoute(start, target, car, leading = false) {
   const s = closest(start, true),
     t = closest(target, false);
   if (s < 0 || t < 0) return [];
-  const path = gridPath({ w, h, grid }, s, t, car ? drivingCost : leading ? guideCost : () => 1);
+  const path = gridPath({ w, h, grid }, s, t, car ? drivingCost : walkingCost);
   if (!path.length && s !== t) return [];
   const route = [points[s], ...path.map(z => points[z])];
   const last = points[t],

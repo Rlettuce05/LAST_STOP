@@ -410,6 +410,11 @@ function drawActor(a, player = false, showName = false) {
   if (a.atTable && !a.panic) drawDinerGuest(a);
   if (a.serviceRole) drawResponseGear(a);
   if (a.chat && !a.panic) drawGreeting(a, c);
+  else if (!a.panic && time - a.thankedAt < 0.85) {
+    const lift = Math.sin(((time - a.thankedAt) / 0.85) * Math.PI);
+    line(2, -7, 6 + 6 * lift, -9 - 8 * lift, c, 5);
+    circ(7 + 6 * lift, -9 - 8 * lift, 3, '#efc29e');
+  }
   if (a.attention && !a.panic) {
     if (a.attention.kind === 'call') rect(3, -9, 7, 4, '#92def1');
     else if (a.attention.kneel) rect(8, -7, 10, 14, '#f0e4c4');
