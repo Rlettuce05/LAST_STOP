@@ -133,7 +133,7 @@ function canTalkTo(a) {
 
 function nearResident() {
   if (p.car) return null;
-  const neighbor=tableNeighbor();
+  const neighbor = tableNeighbor();
   if (neighbor) return neighbor.guest;
   const nearby = worldPeople().filter(canTalkTo);
   return (
@@ -239,6 +239,36 @@ function pedestrianTick(elapsed) {
     scene = inside;
   }
 }
+// A walker already on the pavement should never dodge across the driver's path.
+// Predict along the direction of travel, including reversing and handbrake slides.
+function giveWay(a, v, dt) {
+  const speed = Math.abs(v.speed);
+  if (speed <= 40 || dist(a, v) > 48 + speed * 0.42) return false;
+  const heading = v.travelDir ?? v.dir;
+  const dx = Math.cos(heading) * Math.sign(v.speed),
+    dy = Math.sin(heading) * Math.sign(v.speed);
+  const forward = (a.x - v.x) * dx + (a.y - v.y) * dy;
+  const lateral = (a.y - v.y) * dx - (a.x - v.x) * dy;
+  const clearance = 12 + a.r + 25 * Math.abs(Math.sin(heading - v.dir));
+  if (forward < -34 || forward > 34 + speed * 0.42 || Math.abs(lateral) > clearance + 3) return false;
+  const side = Math.sign(lateral) || Math.sign(Math.sin(a.dir) * dx - Math.cos(a.dir) * dy) || 1;
+  const step = Math.min(108 * dt, clearance + 7 - Math.abs(lateral));
+  const q = { x: a.x - dy * side * step, y: a.y + dx * side * step };
+  if (a.chat) endChat(a);
+  if (!blocked(q.x, q.y, a.r) && !firstCover(a, q, v, footRadius)) {
+    a.dir = ang(a, q);
+    a.step += step;
+    a.x = q.x;
+    a.y = q.y;
+  } else a.dir = ang(a, v);
+  if (speed > 105 && forward > 25 && Math.abs(lateral) < clearance && !(a.closeCall > time)) {
+    a.closeCall = time + 12;
+    if (!(a.speech?.until > time))
+      talkBubble(a, ['危ない！', 'ちょっと、見てよ！', 'うわっ！'][a.id % 3], 1.5);
+  }
+  return true;
+}
+
 function walkPeople(list, elapsed, outside) {
   for (let a of list) {
     if (a.dead || a.cityKind || a.onBoard) continue;
@@ -285,19 +315,8 @@ function walkPeople(list, elapsed, outside) {
     }
     if (a.role === 'clerk' || a.dining) continue;
     if (scene && customerStep(a, dt)) continue;
+    if (!scene && p.car && giveWay(a, p.car, dt)) continue;
     if (a.lookUntil > time) continue;
-    if (
-      !scene &&
-      p.car &&
-      Math.abs(p.car.speed) > 40 &&
-      dist(a, p.car) < 115 &&
-      Math.abs(wrap(ang(p.car, a) - p.car.dir)) < 0.65
-    ) {
-      let dir = ang(p.car, a),
-        q = { x: a.x + Math.cos(dir + Math.PI / 2) * 55, y: a.y + Math.sin(dir + Math.PI / 2) * 55 };
-      if (!blocked(q.x, q.y, a.r)) steer(a, q, 105, dt);
-      continue;
-    }
     if (!scene && (companyStep(a, dt, outside) || reactionStep(a, dt))) continue;
     if (!scene && a.commute && walkFromStop(a, dt)) continue;
     if (!scene && waitingForBus(a)) {

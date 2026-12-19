@@ -174,6 +174,7 @@ function resolveOffer(o, accept) {
   feed(result);
 }
 function strategyDay(day) {
+  stockMotorRow();
   for (const o of [...life.offers]) if (o.due <= day) resolveOffer(o, false);
   finishRenewals(day);
   for (const [i, d] of life.districts.entries()) {
@@ -246,22 +247,8 @@ function renderDistricts(head, text, btn) {
   head(areaName(here) + ' ・ ' + profile.industry);
   text('賃金指数 ' + profile.wage + ' / 物価 ' + profile.price + ' / 交通速度 ' + profile.traffic + '%');
   text('現地情報 ・ ' + profile.special);
-  if (here % 5 === 3) {
-    btn(
-      '中古車を購入 $320 / HP 72・燃料60%',
-      () => {
-        const q = cityPoint(blocks[here]);
-        if (!cars.some(v => dist(v, q) < 52) && confirm('中古車を $320 で購入しますか？') && pay(320)) {
-          const v = vehicle(q.x, q.y, 0, choose(carColors));
-          Object.assign(v, { hp: 72, fuel: 60, owned: true, owner: 'player' });
-          cars.push(v);
-          waypoint = q;
-          life.usedDay = dayNow();
-          empLog('中古車の引き渡し場所を地図に表示');
-        }
-      },
-      cash < 320 || life.usedDay === dayNow() || cars.some(v => dist(v, cityPoint(blocks[here])) < 52)
-    );
+  if (lotByBlock.has(here)) {
+    districtCars(here, text, btn);
   } else if (here % 5 !== 1) {
     const price = localPrice(16, here);
     btn(

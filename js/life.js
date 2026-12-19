@@ -199,6 +199,7 @@ function renderLife(tab, target, reply) {
   }
   if (tab === 'diner') return dinerPanel(target, add, button);
   if (tab === 'fleet') return fleetMenu(add, button);
+  if (tab === 'usedCar') return salePanel(target, add, button);
   if (tab === 'paint') return paintMenu(target, add, button);
   if (tab === 'crime') {
     add('この行動は犯罪として記録されます。勤務・住民との関係・周辺店舗にも影響します。');

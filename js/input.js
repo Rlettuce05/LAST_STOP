@@ -21,6 +21,7 @@ function worldOptions() {
       } else opts.push(a);
     }
   } else {
+    opts.push(...usedCarOptions());
     if (dist(p, kiteLamp) < 50 && kiteSnagged())
       opts.push({ ...kiteLamp, kind: 'kite', label: '街灯の糸巻きを拾う' });
     busStops.forEach((stop, i) => {
@@ -101,6 +102,9 @@ function interact() {
 
 function handleWorldAction(a) {
   switch (a.kind) {
+    case 'usedCar':
+      openLife('usedCar', a.ref);
+      break;
     case 'kite':
       takeKite();
       break;
@@ -213,14 +217,7 @@ function handleWorldAction(a) {
       break;
     }
     case 'buycar':
-      if (pay(500)) {
-        let b = scene.b.door,
-          v = vehicle(b.x, b.y + 65, 0, '#a2b8a9');
-        v.owned = true;
-        v.owner = 'player';
-        cars.push(v);
-        feed('新車は店舗の外にあります');
-      }
+      buyNewCar();
       break;
     case 'bank':
       openLife();

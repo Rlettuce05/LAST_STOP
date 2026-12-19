@@ -705,6 +705,7 @@ function respawn() {
   if (shift) careerEnd('入院により勤務終了', true);
   if (gangTask) gangFinish(false, '組織の依頼：入院により失敗');
   if (p.car) {
+    endDemo(p.car);
     p.car.driver = null;
     p.car.speed = 0;
     p.car = null;

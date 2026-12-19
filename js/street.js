@@ -53,6 +53,7 @@ function initStreet(restoring = false) {
   }
   initPlaces();
   initNeighbors();
+  openMotorRow();
   for (const profile of locals) {
     const a = people.find(n => n.residentId === profile.id);
     if (!a) continue;
@@ -200,6 +201,7 @@ function pushBasket(o, actor, power) {
 }
 function streetTick(dt) {
   const st = life.street;
+  if (p.car?.usedFrom != null) spotLocalCar(p.car);
   const mark = Math.floor(careerNow() / 60);
   if (st.chime !== mark) {
     st.chime = mark;
@@ -282,6 +284,7 @@ function localChat(a, add, button) {
       else kiteGuide(button, kiteHill, '凧の丘を地図に記す');
       if (life.street.kite?.soared) kiteGuide(button, kiteWheel, '風見百貨店の案内板を地図に記す');
     } else if (profile.place === kiteWheel && here && dist(p, kiteWheel) < 130) kiteWheelPanel(add, button);
+    if (here) carAdvice(a, button);
     button('近くの話を聞く', () =>
       add(profile.place === kiteHill ? hillNews() : isEvening() ? profile.place.night : profile.place.day)
     );

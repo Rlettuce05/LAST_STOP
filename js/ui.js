@@ -553,6 +553,7 @@ function updateStreetHud() {
     setPrompt('[T] 乗客と話す　[F] 降車');
   else if (shift?.rider && shift.stage === 1 && p.car === shift.vehicle && !shift.returning)
     setPrompt('[T] 乗客と話す　[F] 降車');
+  else if (p.car?.trial) setPrompt(demoPrompt(p.car));
   else if (p.kite) setPrompt(kitePrompt(touchScreen));
   else if (p.seat) setPrompt(tableNeighbor() ? '[T] 相席の人と話す　[E] 立つ' : '[E] 立ち上がる');
   else if (p.car && !atDepot() && !garageFuelTarget())

@@ -143,6 +143,7 @@ function lifeSurrender() {
     feed('拘禁により仕事は中止されました', true);
   }
   if (p.car) {
+    endDemo(p.car);
     p.car.driver = null;
     p.car.speed = 0;
     p.car = null;

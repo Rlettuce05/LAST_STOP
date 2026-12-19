@@ -260,6 +260,7 @@ function trafficTick(dt) {
       }
       continue;
     }
+    if (v.trial && v !== p.car) endDemo(v);
     if (v.service) {
       finishService(v);
       continue;
@@ -297,6 +298,7 @@ function canDrive(v) {
     v.owned ||
     (member >= 0 && member === v.club && gangLevel(member) >= 1) ||
     v.owner === 'player' ||
+    v.trial != null ||
     (v.permit === 'shift' && v === shift?.vehicle) ||
     (v.permit === 'dispatch' && v === mission?.vehicle)
   );
@@ -336,6 +338,7 @@ function enterExit() {
           v.driver = null;
           v.traffic = false;
           v.speed = 0;
+          endDemo(v);
           updateRide();
           updateStreetHud();
           return;
@@ -344,10 +347,16 @@ function enterExit() {
     feed('降りるスペースがない');
     return;
   }
-  let v = nearCar();
-  if (!v) return;
+  const v = nearCar();
+  if (v) boardCar(v);
+}
+
+function boardCar(v) {
   const theft = !canDrive(v) && !v.stolen;
-  if (theft && !confirm('この車の使用許可はありません。乗ると犯罪になります。続けますか？')) return;
+  if (theft) {
+    const note = v.dealer != null ? '値札を調べると試乗できます。' : '';
+    if (!confirm(note + 'この車の使用許可はありません。乗ると犯罪になります。続けますか？')) return;
+  }
   if (p.kite) foldKite();
   p.seat = null;
   v.travelDir = v.dir;
@@ -380,6 +389,7 @@ function enterExit() {
 function garageFuelTarget() {
   let b = facilities.find(b => b.type === 'garage');
   if (!b) return null;
+  if (p.car?.trial) return null;
   if (p.car) return !scene && dist(p.car, b.door) <= 130 && Math.abs(p.car.speed) < 22 ? p.car : null;
   if (scene?.b !== b) return null;
   return nearest(
@@ -421,9 +431,35 @@ const handling = {
   タクシー: [310, 3.21, 338],
   sedan: [300, 3.08, 350]
 };
+// Sweep the painted body against a pedestrian's circle. A single centre radius
+// overreached onto both pavements and missed the front corners during turns.
+function struckByCar(a, v, lastX, lastY, lastDir) {
+  const dx = v.x - lastX,
+    dy = v.y - lastY;
+  if (Math.abs(a.x - v.x) > 28 + a.r + Math.abs(dx) || Math.abs(a.y - v.y) > 28 + a.r + Math.abs(dy))
+    return false;
+  const angle = v.dir - lastDir;
+  const steps = Math.max(1, Math.ceil((Math.hypot(dx, dy) + 28 * Math.abs(angle)) / 4));
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps,
+      dir = lastDir + t * angle;
+    const x = a.x - lastX - t * dx,
+      y = a.y - lastY - t * dy;
+    const c = Math.cos(dir),
+      s = Math.sin(dir);
+    const side = Math.max(0, Math.abs(y * c - x * s) - 12);
+    const end = Math.max(0, Math.abs(x * c + y * s) - 25);
+    if (side * side + end * end < a.r * a.r) return true;
+  }
+  return false;
+}
+
 function carUpdate(v, dt) {
   if (v.dead) return;
   let player = v === p.car;
+  const lastX = v.x,
+    lastY = v.y,
+    lastDir = v.dir;
   if (v.police && !player) {
     if (!wanted) {
       v.police = false;
@@ -458,7 +494,7 @@ function carUpdate(v, dt) {
     const condition = 0.62 + 0.38 * clamp(v.hp / 100, 0, 1);
     const surface = groundAt(v),
       traction = surface === 'grass' ? 0.56 : surface === 'paving' ? 0.86 : 1;
-    const brake = keys.has('space');
+    const brake = keys.has('space') || v.trial?.left === 0;
     if (gas && !brake) v.speed += gas * power * condition * traction * dt;
     if (back && !brake)
       v.speed -=
@@ -468,6 +504,11 @@ function carUpdate(v, dt) {
     const max = keys.has('shift') ? 55 : limit * condition * traction;
     if (v.speed > max) v.speed = Math.max(max, v.speed - dt * 340);
     v.speed = Math.max(-100, v.speed);
+    if (v.trial && dt > 0) {
+      // Slow to a stop within the test distance, also when driving in reverse.
+      const limit = Math.min(Math.sqrt(2 * 420 * v.trial.left), v.trial.left / dt);
+      v.speed = clamp(v.speed, -limit, limit);
+    }
     const grip = clamp(1.15 - Math.abs(v.speed) / 700, 0.62, 1) * Math.sqrt(traction);
     v.steer = (v.steer || 0) + (turn - (v.steer || 0)) * Math.min(1, dt * 11);
     v.slip = brake && Math.abs(v.speed) > 44 && Math.abs(v.steer) > 0.28;
@@ -534,6 +575,7 @@ function carUpdate(v, dt) {
     }
     v.speed *= player ? -0.25 : v.police ? -0.12 : 0;
   } else {
+    if (player) recordDrive(v, Math.hypot(vx, vy));
     v.x = nx;
     v.y = ny;
   }
@@ -543,7 +585,12 @@ function carUpdate(v, dt) {
     p.dir = v.dir;
     if (old > 75)
       for (let a of people) {
-        if (!a.dead && !a.onBoard && dist(a, v) < 31 && time - (a.lastVehicleHit ?? -100) > 1.2) {
+        if (
+          !a.dead &&
+          !a.onBoard &&
+          time - (a.lastVehicleHit ?? -100) > 1.2 &&
+          struckByCar(a, v, lastX, lastY, lastDir)
+        ) {
           a.lastVehicleHit = time;
           accident = true;
           try {
@@ -559,6 +606,7 @@ function carUpdate(v, dt) {
       v.driver = null;
       v.speed = 0;
       p.car = null;
+      endDemo(v);
       clearControls();
       p.x = clamp(v.x + 35, 15, WW - 15);
       p.y = v.y;
@@ -605,6 +653,7 @@ function orderService(v, kind) {
 function finishService(v) {
   const job = v.service;
   if (time < job.due) return;
+  if (job.kind === 'collection') return collectDemo(v);
   if (job.kind === 'tow' || job.kind === 'depot') {
     const base = job.target || facilities.find(b => b.type === 'garage').door;
     const spots = [0, 58, -58, 116, -116, 174, -174].map(dx => ({
@@ -639,7 +688,8 @@ function fleetMenu(add, button) {
   add('所有 ' + owned.length + '台 / 停車中に依頼できます。受付時に降車します。');
   for (const v of owned) {
     add(
-      'No.' +
+      carLabel(v) +
+        '　No.' +
         v.id +
         ' ・ ' +
         Math.round(dist(position(), v) / 3) +
@@ -647,12 +697,22 @@ function fleetMenu(add, button) {
         (v.dead ? '大破' : 'HP ' + Math.round(v.hp)) +
         ' / 燃料 ' +
         Math.round(v.fuel) +
-        '%'
+        '%　／　走行 ' +
+        ((v.mileage || 0) / 1000).toFixed(2) +
+        ' km'
     );
     button('地図で追う', () => {
       waypoint = { x: v.x, y: v.y };
       closeLife();
     });
+    if (v.usedFrom != null) {
+      const lot = lotByBlock.get(v.usedFrom),
+        place = placeByBlock.get(lot.host);
+      button(lot.name + ' のメモ　' + place.name + ' へ', () => {
+        waypoint = { x: place.x, y: place.y };
+        closeLife();
+      });
+    }
     if (v.service) {
       add('作業中 / 残り ' + Math.ceil(v.service.due - time) + '秒');
       continue;
@@ -699,30 +759,7 @@ function paintMenu(v, add, button) {
   )
     return;
   $('lifeTitle').textContent = '車体のカスタマイズ';
-  const preview = document.createElement('canvas');
-  preview.width = 320;
-  preview.height = 110;
-  preview.style.maxWidth = '100%';
-  preview.setAttribute('aria-label', '塗装のプレビュー');
-  $('lifeBody').append(preview);
-  const ctx = preview.getContext('2d');
-  const paint = () => {
-    ctx.fillStyle = '#16252d';
-    ctx.fillRect(0, 0, 320, 110);
-    ctx.fillStyle = v.color;
-    ctx.fillRect(65, 15, 190, 80);
-    ctx.fillStyle = '#334550';
-    ctx.fillRect(99, 21, 24, 68);
-    ctx.fillRect(188, 21, 30, 68);
-    if (v.stripe) {
-      ctx.fillStyle = '#fae8be';
-      ctx.fillRect(65, 44, 190, 9);
-    }
-    ctx.fillStyle = '#fbe4a2';
-    ctx.fillRect(244, 21, 11, 14);
-    ctx.fillRect(244, 75, 11, 14);
-  };
-  paint();
+  const paint = carPreview(v);
   add('所有車 No.' + v.id + '　塗装とラインの変更は無料です。');
   for (const [name, color] of [
     ['潮風', '#a4b6ac'],

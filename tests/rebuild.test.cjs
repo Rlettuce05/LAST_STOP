@@ -4176,3 +4176,429 @@ test('凧の上昇時も操作欄・レーダー・通知・吹き出しが凧�
     assert.deepEqual(result, [111, []], width + ' × ' + height);
   }
 });
+
+test('中古車をスマホで探し、徒歩で到着、試乗中と回収待ちに再開し同じ現車を買える', async t => {
+  const page = await street(t);
+  const key = k => page.keyboard.press(k);
+  const button = name => page.getByRole('button', { name });
+  const go = async (k, n) => {
+    await page.keyboard.down(k);
+    await page.evaluate(n => {
+      for (let j = 0; j < n; j++) update(0.04);
+      updateUI();
+      render();
+    }, n);
+    await page.keyboard.up(k);
+  };
+  const resume = async () => {
+    await key('k');
+    await page.reload();
+    await key('Enter');
+  };
+  page.on('dialog', d => d.accept());
+  await page.evaluate(() => {
+    init(42);
+    play();
+  });
+  await key('l');
+  await button(/車両・ロードサービス/).click();
+  await button(/売却 \+\$270/).click();
+  await key('Escape');
+  await key('p');
+  await page.getByText('MARKET').click();
+  await button(/整備工場前.*現地で確認/).click();
+  assert.ok(
+    await page.evaluate(() => guidance(p, waypoint).length && dist(waypoint, listedCar(motorRow[0])) < 56)
+  );
+  await page.keyboard.down('Shift');
+  await go('w', 19);
+  await go('d', 168);
+  await page.keyboard.up('Shift');
+  assert.deepEqual(await page.evaluate(() => [actionNear().kind, waypoint, cash]), ['usedCar', null, 520]);
+  await key('e');
+  assert.match(await page.locator('#lifeBody').innerText(), /相乗りクーペ.*72%.*60%/);
+  await button(/無料で試乗/).click();
+  await go('w', 23);
+  const car = () =>
+    page.evaluate(() => [
+      p.car.id,
+      p.car.trial.left,
+      p.car.fuel,
+      p.car.color,
+      p.car.hp,
+      p.car === listedCar(motorRow[0]),
+      wanted,
+      cash
+    ]);
+  const state = await car();
+  assert.ok(state[1] < 2900 && state[2] < 60);
+  assert.deepEqual(state.slice(4), [72, true, 0, 520]);
+  await resume();
+  assert.deepEqual(await car(), state);
+  await go('Space', 12);
+  await key('f');
+  const pending = () =>
+    page.evaluate(() => {
+      const v = listedCar(motorRow[0]);
+      return [v.id, v.fuel, v.service.kind, v.service.due, v.eventLocked];
+    });
+  const record = await pending();
+  await resume();
+  assert.deepEqual(await pending(), record);
+  await key('e');
+  await button(/中古車を購入/).click();
+  await key('f');
+  assert.deepEqual(
+    await page.evaluate(() => [
+      p.car.id,
+      p.car.fuel,
+      p.car.color,
+      p.car.usedFrom,
+      p.car.service,
+      p.car.owned,
+      cash,
+      wanted,
+      stats.stolen
+    ]),
+    [state[0], record[1], state[3], 3, null, true, 200, 0, 0]
+  );
+  await go('w', 8);
+  await go('Space', 16);
+  await resume();
+  assert.deepEqual(
+    await page.evaluate(() => {
+      const v = p.car;
+      for (let j = 0; j < 400; j++) update(0.04);
+      return [
+        v.mileage > 0,
+        v === p.car,
+        cars.filter(x => x.id === v.id).length,
+        !!listedCar(motorRow[0]),
+        cash
+      ];
+    }),
+    [true, true, 1, false, 200]
+  );
+  await key('l');
+  await button(/車両・ロードサービス/).click();
+  await button(/メモ.*第八駐車場/).click();
+  assert.equal(await page.evaluate(() => dist(waypoint, placeByBlock.get(5))), 0);
+});
+
+test('中古車のタッチ試乗は所持金不足でも可能。移動・降車・回収で誤発砲や手配がない', async t => {
+  const { page, gesture, stickAt, tick } = await touchStreet(t);
+  await page.evaluate(() => {
+    const v = listedCar(motorRow[2]);
+    Object.assign(p, salePoint(v));
+    cam.x = p.x;
+    cam.y = p.y;
+  });
+  await tick(2);
+  await page.locator('#touch [data-key=e]').tap();
+  assert.equal(await page.getByRole('button', { name: /中古車を購入/ }).isDisabled(), true);
+  await page.getByRole('button', { name: /無料で試乗/ }).tap();
+  await gesture('touchStart', stickAt(0, -45));
+  await tick(20);
+  await gesture('touchEnd');
+  const id = await page.evaluate(() => p.car.id);
+  for (const [width, height] of [
+    [320, 568],
+    [375, 667],
+    [568, 320],
+    [844, 390]
+  ]) {
+    await page.setViewportSize({ width, height });
+    assert.deepEqual(
+      await page.evaluate(() => {
+        document.body.classList.add('largeText');
+        updateUI();
+        const r = $('prompt').getBoundingClientRect();
+        const blocked = [...document.querySelectorAll('#touch button,#stick,#streetStatus')].filter(b => {
+          const q = b.getBoundingClientRect();
+          return q.width && q.left < r.right && q.right > r.left && q.top < r.bottom && q.bottom > r.top;
+        });
+        return [
+          /試乗.*残り/.test($('prompt').innerText),
+          r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight,
+          blocked.map(b => b.id || b.dataset.key)
+        ];
+      }),
+      [true, true, []],
+      String(width)
+    );
+  }
+  await page.locator('#touch [data-key=f]').tap();
+  await tick(400);
+  assert.deepEqual(
+    await page.evaluate(() => {
+      const v = listedCar(motorRow[2]);
+      return [
+        v.id,
+        v.hp,
+        v.fuel < 60,
+        v.service,
+        v.trial,
+        dist(v, motorRow[2]) < 1,
+        demoAvailable(v),
+        cash,
+        stats.stolen,
+        wanted,
+        p.ammo
+      ];
+    }),
+    [id, 72, true, null, null, true, false, 250, 0, 0, 12]
+  );
+});
+
+test('中古車の購入は全店1日1回、キャンセル、価格、重複、翌日の再入荷と持ち主を検査', async t => {
+  const page = await street(t);
+  let accept = false;
+  page.on('dialog', d => (accept ? d.accept() : d.dismiss()));
+  await page.evaluate(() => {
+    init(42);
+    play();
+    cash = 1200;
+    Object.assign(p, { x: 2050, y: 95 });
+  });
+  await page.keyboard.press('p');
+  await page.getByText('MARKET').click();
+  await page.getByRole('button', { name: /この街区の中古車/ }).click();
+  const purchase = page.getByRole('button', { name: /中古車を購入/ });
+  await purchase.click();
+  assert.equal(await page.evaluate(() => cash), 1200);
+  accept = true;
+  await purchase.click();
+  await page.keyboard.press('Escape');
+  const result = await page.evaluate(() => {
+    const first = cars.find(v => v.usedFrom === 3),
+      count = cars.length;
+    if (!first || dist(first, waypoint) > 56) throw Error('納車位置');
+    const again = buyUsed(first);
+    const second = listedCar(motorRow[2]);
+    Object.assign(p, salePoint(second));
+    const sameDay = buyUsed(second);
+    time = 130;
+    stockMotorRow();
+    const fresh = listedCar(motorRow[0]);
+    const wrongBlock = buyUsed(listedCar(motorRow[1]));
+    const next = buyUsed(second);
+    return [
+      again,
+      sameDay,
+      wrongBlock,
+      next,
+      cars.length - count,
+      dist(fresh, first) >= 52,
+      fresh.id !== first.id,
+      cash,
+      cars.filter(v => v.owned).length,
+      life.usedDay
+    ];
+  });
+  assert.deepEqual(result, [false, false, false, true, 1, true, true, 560, 3, 1]);
+});
+
+test('中古車の窃盗は試乗扱いにならず、放置した盗難車だけが翌日回収される', async t => {
+  const page = await street(t);
+  page.on('dialog', d => d.accept());
+  const result = await page.evaluate(() => {
+    init(42);
+    play();
+    const lot = motorRow[1],
+      v = listedCar(lot),
+      n = cars.length;
+    Object.assign(p, salePoint(v));
+    enterExit();
+    const crime = [wanted, stats.stolen, v.stolen, !!v.trial, carForSale(v)];
+    time = 130;
+    stockMotorRow();
+    const intact = v === p.car && !v.service && v.stolen && cars.length === n;
+    enterExit();
+    p.x += 120;
+    time += 480;
+    stockMotorRow();
+    const returning = v.eventLocked && v.service?.kind === 'collection';
+    time += 16;
+    trafficTick(0.04);
+    return [
+      ...crime,
+      intact,
+      returning,
+      carForSale(v),
+      v === listedCar(lot),
+      cars.length === n,
+      life.casePoints > 0
+    ];
+  });
+  assert.deepEqual(result, [1, 1, true, false, false, true, true, true, true, true, true]);
+});
+
+test('中古車の紹介者は車を見た時だけ反応し、再読込後に同じ記憶を増やさない', async t => {
+  const page = await street(t);
+  page.on('dialog', d => d.accept());
+  const result = await page.evaluate(() =>
+    motorRow.map(lot => {
+      init(42);
+      play();
+      cash = 500;
+      const v = listedCar(lot);
+      Object.assign(p, salePoint(v));
+      if (!buyUsed(v)) throw Error('購入');
+      enterExit();
+      const a = people.find(a => a.residentId === lot.author);
+      const stop = placeByBlock.get(lot.host);
+      v.x = p.x = stop.x;
+      v.y = p.y = stop.y;
+      a.x = stop.x + 55;
+      a.y = stop.y;
+      a.panic = 1;
+      spotLocalCar(v);
+      const wait = !v.introduced;
+      a.panic = 0;
+      spotLocalCar(v);
+      if (!saveGame() || !loadGame()) throw Error('再開');
+      const b = people.find(b => b.id === a.id);
+      b.speech = null;
+      b.attention = null;
+      spotLocalCar(p.car);
+      return [
+        wait,
+        a.speech?.text === lot.reply,
+        life.residents[lot.author].memories.filter(m => m.text === 'おすすめの車で会いに来た').length,
+        !!b.speech
+      ];
+    })
+  );
+  assert.deepEqual(result, Array(4).fill([true, true, 1, false]));
+});
+
+test('新車は空き枠に引き渡し、満車なら代金を請求しない', async t => {
+  const page = await street(t);
+  const result = await page.evaluate(() => {
+    init(42);
+    play();
+    cash = 3500;
+    enterBuilding(facilities.find(b => b.type === 'garage'));
+    const a = scene.actions.find(a => a.kind === 'buycar');
+    p.x = a.x;
+    p.y = a.y;
+    const count = cars.length,
+      initial = cash;
+    for (let k = 0; k < 7; k++) interact();
+    const extra = cars.slice(count);
+    return [
+      extra.length > 0 && extra.length < 7,
+      initial - cash === extra.length * 500,
+      extra.every(v => v.owned && cars.every(o => o === v || dist(o, v) >= 52)),
+      notice[0].s.includes('満車')
+    ];
+  });
+  assert.deepEqual(result, [true, true, true, true]);
+});
+
+test('車道にいる人は前進・後退とも近い側に避け、車道の外の人は飛び込まない', async t => {
+  const page = await street(t);
+  assert.deepEqual(
+    await page.evaluate(() => {
+      const results = [];
+      for (const speed of [180, -95])
+        for (const side of [-1, 1]) {
+          const v = vehicle(600, 600, 0, 'gray');
+          v.speed = speed;
+          cars = [v];
+          const a = actor(600 + Math.sign(speed) * 50, 600 + side * 12);
+          const avoided = giveWay(a, v, 0.04),
+            further = (a.y - 600) * side > 12;
+          a.y = 600 + side * 27;
+          results.push([avoided, further, giveWay(a, v, 0.04), a.y === 600 + side * 27]);
+        }
+      return results;
+    }),
+    Array(4).fill([true, true, false, true])
+  );
+});
+
+test('歩行者と車体の判定は前進・後退と旋回中の角に対応し、歩道と同乗者を巻き込まない', async t => {
+  const page = await street(t);
+  const result = await page.evaluate(() => {
+    const results = [];
+    for (const dir of [0, Math.PI / 4, Math.PI / 2])
+      for (const speed of [120, -100]) {
+        init(42);
+        play();
+        const v = vehicle(600, 600, dir, 'gray');
+        v.speed = speed;
+        v.driver = 'player';
+        cars = [v];
+        p.car = v;
+        const at = (u, w) =>
+          actor(600 + u * Math.cos(dir) - w * Math.sin(dir), 600 + u * Math.sin(dir) + w * Math.cos(dir));
+        const sidewalk = at(1, 27),
+          crossing = at(Math.sign(speed) * 38, 0),
+          rider = at(0, 0);
+        rider.onBoard = true;
+        people = [sidewalk, crossing, rider];
+        carUpdate(v, 0.04);
+        results.push([sidewalk.hp, crossing.hp < 65, rider.hp, life.accidents, wanted > 0]);
+      }
+    const v = vehicle(600, 600, Math.PI / 2, 'gray');
+    const corner = actor(624, 624);
+    return [
+      results,
+      struckByCar(corner, v, 600, 600, 0),
+      struckByCar(corner, v, 600, 600, v.dir),
+      struckByCar(actor(545, 600), { ...v, dir: 0 }, 490, 600, 0)
+    ];
+  });
+  assert.deepEqual(result, [Array(6).fill([65, true, 65, 1, true]), true, false, true]);
+});
+
+test('中古車の試乗で大破・入院・拘禁・回収先満車を処理し、距離切れ時は逆走もできない', async t => {
+  const page = await street(t);
+  const result = await page.evaluate(() => {
+    const out = [];
+    for (const event of ['crash', 'hospital', 'law', 'blocked']) {
+      init(42);
+      play();
+      const lot = motorRow[0],
+        v = listedCar(lot);
+      Object.assign(p, salePoint(v));
+      interact();
+      startDemo(v);
+      if (event === 'crash') {
+        v.hp = 1;
+        v.speed = 170;
+        cars.push(vehicle(v.x + 42, v.y, 0, 'gray'));
+        carUpdate(v, 0.04);
+        if (!v.dead || carForSale(v)) throw Error('wreck');
+      } else if (event === 'hospital') {
+        death();
+        respawn();
+        play();
+      } else if (event === 'law') {
+        life.casePoints = 1;
+        lifeSurrender();
+      } else {
+        v.trial.left = 14;
+        v.speed = -95;
+        keys.add('s');
+        const x = v.x;
+        for (let i = 0; i < 100; i++) carUpdate(v, 0.04);
+        if (v.trial.left || v.speed || Math.abs(x - v.x - 14) > 1e-5) throw Error('distance cap');
+        keys.clear();
+        enterExit();
+        const count = cars.length;
+        for (let dx = -224; dx <= 160; dx += 32) cars.push(vehicle(lot.x + dx, lot.y, 0, 'gray'));
+        time += 16;
+        trafficTick(0.04);
+        if (!v.service || !v.eventLocked) throw Error('occupied bay');
+        cars.length = count;
+      }
+      time += 20;
+      trafficTick(0.04);
+      out.push([!p.car, !v.service, !v.trial, v === listedCar(lot), !v.driver, !v.owned]);
+    }
+    return out;
+  });
+  assert.deepEqual(result, Array(4).fill([true, true, true, true, true, true]));
+});

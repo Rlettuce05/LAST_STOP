@@ -237,27 +237,91 @@ function drawInterior() {
   marker(scene.exit, '#e3be70', 'EXIT');
 }
 
+// Share body panels, glazing and trim between the street and the dealer / paint preview.
+function drawBodywork(v, ctx) {
+  const shape = (x, y, w, h, c) => rect(x, y, w, h, c, ctx);
+  shape(-24, -12, 53, 28, '#182b2b60');
+  for (const x of [-16, 13]) for (const y of [-14, 10]) shape(x, y, 10, 5, '#18272b');
+  const c = v.dead ? '#414c4b' : v.color;
+  shape(-25, -12, 50, 24, c);
+  ctx.strokeStyle = '#27383c';
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(-25, -12, 50, 24);
+  shape(-12, -9, 7, 18, '#394e55');
+  shape(9, -9, 7, 18, '#354d54');
+  shape(-4, -10, 13, 2, '#c6ccc04a');
+  if (v.kind === '相乗りクーペ') {
+    shape(-18, -9, 12, 18, '#203741');
+    shape(-23, -12, 3, 24, '#2b3d42');
+    shape(-5, -9, 12, 18, '#733f4933');
+    shape(-5, -10, 14, 2, '#ffe7bb');
+    shape(-5, 8, 14, 2, '#ffe7bb');
+  } else if (v.kind === '送迎セダン') {
+    shape(-14, -9, 10, 18, '#344952');
+    shape(-4, -10, 13, 20, '#efe5c8');
+    shape(-3, -7, 11, 14, '#324654');
+    shape(6, -7, 2, 14, '#567986');
+  } else if (v.kind === '荷役ワゴン') {
+    shape(-23, -10, 25, 20, '#344954');
+    shape(-21, -8, 21, 16, '#b97f50');
+    for (let i = 0; i < 3; i++) shape(-21 + i * 7, -8, 2, 16, '#e8b977');
+    shape(3, -11, 3, 22, '#464f50');
+  }
+  for (const y of [-10, 5]) {
+    shape(20, y, 5, 5, v.dead ? '#7f8580' : '#e9e2b4');
+    shape(-25, y, 4, 5, v.braking ? '#ff261b' : '#ba685e');
+  }
+  if (v.stripe) shape(-25, -3, 50, 3, '#fae8be');
+}
+function carPreview(v) {
+  const preview = document.createElement('canvas');
+  preview.width = 640;
+  preview.height = 196;
+  preview.style.cssText = 'width:320px;max-width:100%;display:block;margin:0 auto 8px;border-radius:8px';
+  preview.setAttribute('aria-label', v.owned ? '塗装のプレビュー' : carLabel(v) + ' の現車');
+  $('lifeBody').append(preview);
+  const ctx = preview.getContext('2d');
+  function paint() {
+    ctx.save();
+    ctx.scale(2, 2);
+    rect(0, 0, 320, 98, '#182d35', ctx);
+    for (const y of [6, 90]) rect(32, y, 256, 2, '#37535a', ctx);
+    for (const x of [17, 292]) for (const y of [15, 40, 65]) rect(x, y, 11, 16, '#345056', ctx);
+    ctx.translate(160, 49);
+    ctx.scale(3.5, 2.65);
+    drawBodywork(v, ctx);
+    ctx.restore();
+  }
+  paint();
+  return paint;
+}
+
+function drawPriceTag() {
+  g.save();
+  g.translate(34, 0);
+  const ink = '#283c43',
+    yellow = '#ffcf55';
+  rect(-17, -16, 2, 9, ink);
+  rect(-18, -32, 38, 17, ink);
+  rect(-16, -30, 34, 13, yellow);
+  txt('$' + usedPrice, 1, -20, ink, 10, 'center', 900);
+  g.restore();
+  rect(-16, -9, 9, 5, yellow);
+}
+
 function drawCar(v) {
   g.save();
   g.translate(v.x, v.y);
   g.rotate(v.dir);
   drawLamps(v);
-  rect(-24, -12, 53, 28, '#182b2b60');
-  for (let x of [-16, 13]) for (let y of [-14, 10]) rect(x, y, 10, 5, '#18272b');
-  let c = v.dead ? '#414c4b' : v.color;
-  rect(-25, -12, 50, 24, c);
-  rect(-22, -10, 44, 20, c);
-  outline(-25, -12, 50, 24, '#27383c', 1.5);
-  rect(-12, -9, 7, 18, '#394e55');
-  rect(9, -9, 7, 18, '#354d54');
-  rect(-4, -9, 13, 18, c);
-  rect(-4, -10, 13, 2, '#c6ccc04a');
-  rect(20, -10, 5, 5, v.dead ? '#7f8580' : '#e9e2b4');
-  rect(20, 5, 5, 5, v.dead ? '#7f8580' : '#e9e2b4');
-  rect(-25, -10, 4, 5, v.braking ? '#ff261b' : '#ba685e');
-  rect(-25, 5, 4, 5, v.braking ? '#ff261b' : '#ba685e');
+  drawBodywork(v, g);
   if (v.hit && time - v.hit < 0.3) outline(-27, -15, 54, 30, '#ff815e', 3);
-  if (v.service || v.dead) txt(v.service ? 'SERVICE' : '×', 0, -22, '#ffe09d', 12, 'center', 800);
+  if (v.service?.kind === 'collection') {
+    g.save();
+    g.rotate(-v.dir);
+    txt('回収 ' + Math.max(0, Math.ceil(v.service.due - time)) + 's', 0, -32, '#ffe09d', 12, 'center', 800);
+    g.restore();
+  } else if (v.service || v.dead) txt(v.service ? 'SERVICE' : '×', 0, -22, '#ffe09d', 12, 'center', 800);
   if (v.hp < 40) {
     circ(-18, 0, 8, '#38413db0');
     circ(-24 + Math.sin(time * 6) * 4, -3, 7, '#777e7866');
@@ -268,7 +332,7 @@ function drawCar(v) {
     rect(-3, -10, 6, 7, Math.floor(time * 8) % 2 ? '#ed7770' : '#7e514d');
     rect(-3, 3, 6, 7, Math.floor(time * 8) % 2 ? '#526d87' : '#7fbaff');
   }
-  if (v.stripe) rect(-25, -3, 50, 3, '#fae8be');
+  if (carForSale(v) && !v.service) drawPriceTag();
   if (v.club === 0) {
     rect(-23, -5, 46, 3, '#ffda85');
     rect(-23, 2, 46, 3, '#ffda85');
@@ -285,15 +349,7 @@ function drawCar(v) {
   if (v.workVehicle && v.kind === 'バス' && !v.dead) drawCityBus(v);
   else if (v.workVehicle) {
     rect(-9, -8, 18, 16, '#34575c');
-    txt(
-      v.kind === '救急車' ? '+' : v.kind === 'タクシー' ? 'T' : 'D',
-      0,
-      4,
-      '#f7e4ac',
-      9,
-      'center',
-      900
-    );
+    txt(v.kind === '救急車' ? '+' : v.kind === 'タクシー' ? 'T' : 'D', 0, 4, '#f7e4ac', 9, 'center', 900);
   }
   if (v.impact && time - v.impact.at < 0.2) {
     const { x, y, at } = v.impact;
@@ -332,7 +388,8 @@ function drawActor(a, player = false, showName = false) {
   }
   const seated = player
     ? a.seat
-    : (a.atTable || a.working || a.attention?.kneel || (!a.attention && a.routine?.pose === 'sit')) && !a.panic;
+    : (a.atTable || a.working || a.attention?.kneel || (!a.attention && a.routine?.pose === 'sit')) &&
+      !a.panic;
   let step =
     seated || a.chat || (player && !a.moving) ? 0 : Math.sin(a.step * 0.13) * (player && a.running ? 5 : 3);
   circ(3, 4, 13, '#1c30304f');
@@ -584,16 +641,7 @@ function drawMap(ctx, w, h, large) {
   if (ally) {
     const q = residentLocation(ally);
     circ(q.x * sx, q.y * sy, 5, '#7de6bd', ctx);
-    txt(
-      life.residents[ally.residentId].name,
-      q.x * sx,
-      q.y * sy + 16,
-      '#7de6bd',
-      11,
-      'center',
-      700,
-      ctx
-    );
+    txt(life.residents[ally.residentId].name, q.x * sx, q.y * sy + 16, '#7de6bd', 11, 'center', 700, ctx);
   }
   gangMap(ctx, w, h, true);
   careerMap(ctx, w, h, true);
@@ -691,7 +739,7 @@ function renderWorld() {
   if (!scene) drawIncidentDetails();
   else if (scene.dining) {
     const carried = scene.dining.find(t => t.phase === 'tray');
-    if (carried) dinerTray(p.x+18, p.y+8, carried.dish);
+    if (carried) dinerTray(p.x + 18, p.y + 8, carried.dish);
   }
   if (!scene) drawPaperKite();
   drawStreetVoices();
@@ -793,7 +841,7 @@ function careerDraw() {
     s = shift;
   if (scene) {
     if (s?.target.inside && scene.b === careerSite() && !s.waiting)
-      marker(s.target, '#efdc80', s.id==='cafe'?'':s.label);
+      marker(s.target, '#efdc80', s.id === 'cafe' ? '' : s.label);
     return;
   }
   if (s?.returning) {

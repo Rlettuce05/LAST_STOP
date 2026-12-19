@@ -477,14 +477,7 @@ function phoneContent(app, { text, head, button, go, leave, openEmp }) {
       break;
     }
     case 'market': {
-      head('中古車　$320');
-      text('所有車 ' + cars.filter(v => v.owned).length + '台　地区ごとの引き渡し');
-      if (i % 5 === 3)
-        button(
-          '中古車を確認',
-          leave(() => openEmp('district'))
-        );
-      else go('整備地区へ', cityPoint(blocks[i - (i % 5) + 3]));
+      marketCars(i, { head, text, go, button, leave, openEmp });
       button(
         '所有車の売却・整備',
         leave(() => openLife('fleet'))
